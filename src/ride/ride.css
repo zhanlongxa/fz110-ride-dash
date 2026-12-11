@@ -167,7 +167,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ride-dial-needle,
-  .ride-dial-fill {
+  .ride-dial-fill,
+  .ride-segments i {
     transition: none;
   }
 }

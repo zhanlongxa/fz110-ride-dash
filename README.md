@@ -4,9 +4,33 @@
 
 > **非官方项目**，与九号公司（Segway-Ninebot）无关。「九号」「Ninebot」是其所有者的商标，这里只用于说明适配的车型。本项目只读取数据，**不向车辆写入任何设置或固件**。使用风险自负。
 
+## 在线体验
+
+不用连车，打开就是演示模式（模拟一段骑行数据）：
+
+- 赛车仪表：<https://fz110-ride-dash.pages.dev/?demo=1&theme=track>
+- 彩屏仪表：<https://fz110-ride-dash.pages.dev/?demo=1&theme=color>
+- 摩托表盘：<https://fz110-ride-dash.pages.dev/?demo=1&theme=dial>
+- 数据面板：<https://fz110-ride-dash.pages.dev/?demo=1&view=tools>
+
+手机横屏、竖屏都可以看。有 FZ110 的话，用支持蓝牙的浏览器打开 <https://fz110-ride-dash.pages.dev/> 就能连自己的车。
+
+| 赛车仪表 | 彩屏仪表 |
+|---|---|
+| ![赛车仪表](docs/screenshots/track.png) | ![彩屏仪表](docs/screenshots/color.png) |
+| **摩托表盘** | **数据面板** |
+| ![摩托表盘](docs/screenshots/dial.png) | ![数据面板](docs/screenshots/tools.png) |
+
+<p align="center">
+  <img src="docs/screenshots/dial-portrait.png" width="280" alt="摩托表盘竖屏" />
+  <img src="docs/screenshots/track-portrait.png" width="280" alt="赛车仪表竖屏" />
+</p>
+
+截图均为演示模式的模拟数据。
+
 ## 功能
 
-- 三种骑行仪表风格：赛车仪表、彩屏仪表、摩托表盘（圆形指针表），点右上角按钮或在仪表上左右滑动切换
+- 三种骑行仪表风格：赛车仪表、彩屏仪表、摩托表盘（圆形指针表），点右上角按钮或在仪表上左右滑动切换；网址加 `?theme=track|color|dial` 可直接打开指定风格
 - 实时车速（量程 0–80 km/h）、档位、电量、电压、续航、本次极速 / 均速、骑行时长、总里程
 - 超速提醒、加速计时、速度趋势图、个人纪录、CSV 导出
 - 演示模式：不连车也能看效果，网址后加 `?demo=1`

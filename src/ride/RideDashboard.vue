@@ -36,6 +36,8 @@ let clock: ReturnType<typeof setInterval> | null = null
 const options = ref<HTMLDialogElement | null>(null)
 type RideTheme = 'track' | 'color' | 'dial'
 const THEMES: RideTheme[] = ['track', 'color', 'dial']
+const linkedTheme = new URLSearchParams(location.search).get('theme') as RideTheme
+if (THEMES.includes(linkedTheme)) localStorage.setItem('fz110.ride.theme', linkedTheme)
 const storedTheme = localStorage.getItem('fz110.ride.theme') as RideTheme
 const theme = ref<RideTheme>(THEMES.includes(storedTheme) ? storedTheme : 'track')
 
