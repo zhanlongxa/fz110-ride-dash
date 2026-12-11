@@ -1,0 +1,35 @@
+{
+  "name": "fz110-ride-dash",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "ios": "vite build && cap sync ios",
+    "deploy": "vite build && npx -y wrangler@4 pages deploy dist --project-name ${CF_PAGES_PROJECT:-fz110-ride-dash} --branch main",
+    "test": "node --test tests/*.test.cjs"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^8.4.0",
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/share": "^8.0.3",
+    "dialog-polyfill": "^0.5.6",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "@types/dialog-polyfill": "^0.5.0",
+    "@types/web-bluetooth": "^0.0.22",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  },
+  "license": "MIT"
+}

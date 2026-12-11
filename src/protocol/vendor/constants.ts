@@ -1,0 +1,25 @@
+// @ts-nocheck — 逐字节移植自参考实现（MIT），保持行为一致，不做类型改写
+/* 协议常量：GATT UUID 与协议号
+ *
+ * 移植自 MIT 许可的 NinebotDebug（EVWD1337/NinebotDebug、
+ * sunce66666666/Ninebot-BFG-Calibration），GATT 布局保持一致。
+ */
+
+const UUID_SERVICE_NORDIC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const UUID_TX_NORDIC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+const UUID_RX_NORDIC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+const UUID_SERVICE_NINEBOT = "6e400001-0000-0000-006e-696e65626f74";
+const UUID_TX_NINEBOT = "6e400002-0000-0000-006e-696e65626f74";
+const UUID_RX_NINEBOT = "6e400003-0000-0000-006e-696e65626f74";
+
+const PROTOCOL2_BT_ID = 0x3e;
+
+export {
+  UUID_SERVICE_NORDIC,
+  UUID_TX_NORDIC,
+  UUID_RX_NORDIC,
+  UUID_SERVICE_NINEBOT,
+  UUID_TX_NINEBOT,
+  UUID_RX_NINEBOT,
+  PROTOCOL2_BT_ID,
+};
