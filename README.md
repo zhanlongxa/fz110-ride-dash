@@ -16,17 +16,21 @@
 
 ## 预览截图
 
-截图为较早版本的演示模式画面（赛车 / 彩屏 / 表盘）。脉冲档域与 Moto Sport 请本地运行后查看。
+演示模式截图（本地运行，`?demo=1`）。横屏为手机横置尺寸。
 
-| 赛车仪表 | 彩屏仪表 |
+| 脉冲档域 | Moto Sport |
 |---|---|
+| ![脉冲档域](docs/screenshots/hud.png) | ![Moto Sport](docs/screenshots/moto.png) |
+| **赛车仪表** | **彩屏仪表** |
 | ![赛车仪表](docs/screenshots/track.png) | ![彩屏仪表](docs/screenshots/color.png) |
-| **摩托表盘** | **数据面板** |
-| ![摩托表盘](docs/screenshots/dial.png) | ![数据面板](docs/screenshots/tools.png) |
+| **摩托表盘** | **连接页** |
+| ![摩托表盘](docs/screenshots/dial.png) | ![连接页](docs/screenshots/tools.png) |
 
 <p align="center">
-  <img src="docs/screenshots/dial-portrait.png" width="280" alt="摩托表盘竖屏" />
-  <img src="docs/screenshots/track-portrait.png" width="280" alt="赛车仪表竖屏" />
+  <img src="docs/screenshots/hud-portrait.png" width="220" alt="脉冲档域竖屏" />
+  <img src="docs/screenshots/moto-portrait.png" width="220" alt="Moto Sport 竖屏" />
+  <img src="docs/screenshots/dial-portrait.png" width="220" alt="摩托表盘竖屏" />
+  <img src="docs/screenshots/track-portrait.png" width="220" alt="赛车仪表竖屏" />
 </p>
 
 ## 适配范围

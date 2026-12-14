@@ -63,8 +63,16 @@ let unlockPointer: number | null = null
 const recordingLabel = computed(() => props.demo ? '演示数据 · 不存档' : props.archive.recording.value ? '正在记录行程' : '起步后自动记录')
 type RideTheme = 'track' | 'color' | 'dial' | 'hud' | 'moto'
 const THEMES: RideTheme[] = ['track', 'color', 'dial', 'hud', 'moto']
-const storedTheme = localStorage.getItem('fz110.ride.theme') as RideTheme
-const theme = ref<RideTheme>(THEMES.includes(storedTheme) ? storedTheme : 'track')
+function initialTheme(): RideTheme {
+  try {
+    const fromUrl = new URLSearchParams(location.search).get('theme') as RideTheme | null
+    if (fromUrl && THEMES.includes(fromUrl)) return fromUrl
+    const stored = localStorage.getItem('fz110.ride.theme') as RideTheme | null
+    if (stored && THEMES.includes(stored)) return stored
+  } catch {}
+  return 'track'
+}
+const theme = ref<RideTheme>(initialTheme())
 const motionTheme = computed(() => theme.value === 'hud' || theme.value === 'moto')
 
 const SEGMENTS = 40
