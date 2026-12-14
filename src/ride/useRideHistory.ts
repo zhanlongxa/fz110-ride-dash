@@ -20,7 +20,7 @@ export function useRideHistory() {
   function enqueue(task: () => Promise<void>) {
     tasks++
     saving.value = true
-    tail = tail.then(task).then(() => { error.value = '' }).catch(() => {
+    tail = tail.then(task).then(() => { if (!memory.size) error.value = '' }).catch(() => {
       error.value = '本地存储暂不可用，当前行程暂存于本次打开的 App 中，请及时导出。'
     }).finally(() => { tasks--; saving.value = tasks > 0 })
     return tail

@@ -167,8 +167,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ride-dial-needle,
-  .ride-dial-fill,
-  .ride-segments i {
+  .ride-dial-fill {
     transition: none;
   }
 }
@@ -811,6 +810,21 @@
 .ride-option-row .segmented button {
   font-size: 11px;
   padding: 10px 12px;
+}
+.ride-option-themes {
+  align-items: flex-start;
+  padding: 12px 0;
+}
+.ride-theme-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  flex: 1;
+  max-width: 260px;
+}
+.ride-theme-grid button {
+  min-height: 40px;
+  border-radius: 8px;
 }
 .ride-option-note {
   color: var(--muted);
@@ -1494,8 +1508,94 @@
 .ride-theme-button:active {
   transform: scale(0.95);
 }
+.ride-unit-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.ride-unit-button b {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.ride-unit-km {
+  color: var(--ride-accent);
+}
+.ride-unit-mi {
+  color: #ffb347;
+}
+.ride-unit-button:active {
+  transform: scale(0.95);
+}
+.ride-unit-button:disabled {
+  opacity: 0.5;
+}
 .ride-cluster {
   touch-action: pan-y;
+}
+.ride-live-energy { margin-top: 20px; }
+.ride-dial-stage { padding-bottom: 42px; }
+.ride-dial-energy { position: absolute; bottom: 0; width: 65%; }
+.ride-archive-button { position: relative; }
+.ride-archive-button > i { position: absolute; width: 5px; height: 5px; right: 5px; top: 5px; border-radius: 50%; background: var(--ride-accent); }
+.ride-archive-count { margin-left: auto; font-size: 10px; color: var(--muted); }
+.ride-option-buttons .ride-archive-count + svg { margin-left: 0; }
+.ride-toggle { flex: none; width: 38px; height: 22px; accent-color: #bdea82; cursor: pointer; }
+.ride-cockpit-badge { display: flex; gap: 7px; align-items: center; font-size: 11px; color: var(--ride-accent); }
+.ride-cockpit .ride-voltage { display: none; }
+.ride-cockpit .ride-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ride-cockpit .ride-metrics > div:nth-child(2), .ride-cockpit .ride-metrics > div:last-child { display: none; }
+.ride-cockpit .ride-metrics > div:first-child { border-left: 0; }
+.ride-cockpit .ride-metrics > div { align-items: center; }
+.ride-cockpit .ride-header-actions > time { display: block; }
+.ride-cockpit .ride-cluster { touch-action: none; user-select: none; -webkit-user-select: none; }
+.ride-cockpit-record { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ride-cockpit-record > span { width: 6px; height: 6px; border-radius: 50%; background: #65776b; flex: none; }
+.ride-cockpit-record > span.recording { background: var(--ride-accent); box-shadow: 0 0 10px var(--ride-soft); }
+.ride-cockpit-record strong { display: block; font-weight: 500; font-size: 11px; color: #b6cabc; }
+.ride-cockpit-record small { display: block; margin-top: 5px; color: var(--ride-muted); font: 10px var(--mono); }
+.ride-unlock { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 160px; flex: none; padding: 10px 18px; border: 1px solid var(--ride-line); border-radius: 8px; background: #a6c1ac09; color: #c8d9ca; font-size: 11px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
+.ride-unlock > i { position: absolute; inset: 0; background: var(--ride-soft); border-right: 1px solid var(--ride-accent); transform: scaleX(var(--unlock-progress)); transform-origin: left; pointer-events: none; }
+.ride-unlock > span, .ride-unlock > svg { position: relative; pointer-events: none; }
+.ride-unlock:focus-visible { outline: 2px solid var(--ride-accent); outline-offset: 3px; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .ride-live-energy { margin-top: 8px; width: 70%; }
+  .ride-screen .energy-caption { font-size: 8px; margin-bottom: 4px; }
+  .ride-screen .energy-caption b { font-size: 10px; }
+  .ride-screen .energy-lane { height: 4px; }
+  .ride-screen .energy-ends { font-size: 5px; margin-top: 3px; }
+  .ride-dial-stage { padding-bottom: 32px; }
+  .ride-unlock { min-height: 32px; padding: 6px 14px; font-size: 10px; }
+  .ride-cockpit-record strong { font-size: 10px; }
+  .ride-cockpit-record small { font-size: 8px; margin-top: 3px; }
+}
+@media (orientation: portrait) {
+  .ride-header-actions { gap: 6px; }
+  .ride-brand small, .ride-brand strong > span { display: none; }
+  .ride-brand > strong { font-size: 21px; }
+  .ride-brand > svg { width: 24px; height: 24px; }
+  .ride-theme-button { width: 32px; min-height: 32px; padding: 6px; justify-content: center; }
+  .ride-theme-button > span, .ride-web-label { display: none; }
+  .ride-live-energy { margin-top: 17px; width: 85%; }
+  .ride-cockpit-footer { flex-wrap: nowrap; gap: 10px; }
+  .ride-cockpit .ride-header-actions > time { font-size: 12px; color: var(--ride-muted); }
+  .ride-cockpit .ride-speed-value > strong { font-size: clamp(105px, min(52vw, 25vh), 230px); }
+  .ride-cockpit-record strong { font-size: 10px; }
+  .ride-cockpit-record small { font-size: 9px; }
+  .ride-unlock { min-width: 152px; padding-left: 12px; padding-right: 12px; }
+}
+@media (orientation: portrait) and (max-height: 640px) {
+  .ride-live-energy { margin-top: 9px; }
+  .ride-screen .energy-caption { font-size: 8px; margin-bottom: 4px; }
+  .ride-screen .energy-caption b { font-size: 10px; }
+  .ride-screen .energy-ends { margin-top: 3px; }
+  .ride-cockpit .ride-speed-value > strong { font-size: clamp(85px, 21vh, 138px); }
 }
 .ride-toast {
   position: fixed;
@@ -1587,4 +1687,205 @@
 .ride-gear strong.ride-gear-raw {
   font-size: 0.45em;
   white-space: nowrap;
+}
+
+.ride-screen { --nitro: #b45cff; --nitro-soft: #b45cff33; }
+.ride-option-row > span small { display: block; font-size: 10px; color: var(--muted); margin-top: 5px; max-width: 260px; line-height: 1.7; }
+.ride-nitro { margin-top: 22px; margin-right: 22px; display: flex; flex-direction: column; gap: 7px; }
+.ride-nitro-head { display: flex; justify-content: space-between; align-items: baseline; font: 9px var(--mono); letter-spacing: 1.3px; color: var(--ride-muted); }
+.ride-nitro-head b { margin-left: 6px; font: 9px -apple-system, 'PingFang SC', sans-serif; letter-spacing: 0; color: #9b84b1; }
+.ride-nitro-head em { font-style: normal; color: #768478; }
+.ride-nitro.ready .ride-nitro-head em { color: #bd90e9; }
+.ride-nitro.active .ride-nitro-head em { color: #e3c4ff; }
+.ride-nitro-bar { position: relative; height: 8px; border-radius: 2px; background: #1a1f22; overflow: hidden; }
+.ride-nitro-bar > i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #5d2fa8, var(--nitro)); opacity: .45; transition: width .2s linear; overflow: hidden; }
+.ride-nitro-bar > span { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), var(--ride-bg) calc(10% - 2px) 10%); }
+.ride-nitro.ready .ride-nitro-bar > i { opacity: .85; }
+.ride-nitro.active .ride-nitro-bar > i { opacity: 1; background: linear-gradient(90deg, #7543bd, #c79af0); }
+.ride-nitro.active .ride-nitro-bar > i:after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, #ffffff60, transparent); transform: translateX(-100%); animation: ride-nitro-sweep var(--nitro-period, 1.5s) linear infinite; }
+.ride-nitro-flare { position: absolute; top: 10%; bottom: 10%; width: 8px; z-index: 3; pointer-events: none; opacity: var(--nitro-intensity, 0); background: linear-gradient(180deg, transparent, #9c53d9aa 25%, #c790f6cc 50%, #9c53d9aa 75%, transparent); overflow: hidden; transition: opacity .08s linear; }
+.ride-nitro-flare:after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 15%, #e4c4ffb0 45%, transparent 75%); transform: translateY(100%); }
+.ride-nitro-flare.left { left: 0; border-radius: 0 8px 8px 0; box-shadow: 5px 0 22px 3px var(--nitro-soft); }
+.ride-nitro-flare.right { right: 0; border-radius: 8px 0 0 8px; box-shadow: -5px 0 22px 3px var(--nitro-soft); }
+.ride-nitro-on .ride-nitro-flare:after { animation: ride-nitro-stream var(--nitro-period, 1.5s) linear infinite; }
+.ride-nitro-show .ride-nitro-flare { width: 13px; }
+.ride-nitro-show .ride-nitro-flare.left { box-shadow: 8px 0 32px 5px var(--nitro-soft); }
+.ride-nitro-show .ride-nitro-flare.right { box-shadow: -8px 0 32px 5px var(--nitro-soft); }
+.ride-nitro-on .ride-speed-value > strong, .ride-nitro-on .ride-dial-digits { text-shadow: 0 0 14px #b45cff18; }
+@keyframes ride-nitro-stream { to { transform: translateY(-100%); } }
+@keyframes ride-nitro-sweep { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ride-nitro-flare { transition: none; opacity: calc(var(--nitro-intensity, 0) * .35); }
+  .ride-nitro-on .ride-nitro-flare:after, .ride-nitro.active .ride-nitro-bar > i:after { animation: none; }
+}
+@media (orientation: landscape) {
+  .ride-left-pod.ride-has-nitro { padding-top: 0; padding-bottom: 0; }
+  .ride-has-nitro .ride-gear { margin-top: 8px; }
+  .ride-has-nitro .ride-voltage { margin-top: 12px; gap: 4px; }
+  .ride-nitro { margin-top: 14px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .ride-has-nitro .ride-voltage { margin-top: 6px; }
+  .ride-nitro { margin-top: 8px; gap: 4px; }
+  .ride-nitro-bar { height: 5px; }
+}
+@media (orientation: portrait) {
+  .ride-nitro { position: absolute; left: 14px; right: 14px; bottom: 9px; margin: 0; gap: 4px; }
+  .ride-nitro-head { font-size: 7px; letter-spacing: 0; }
+  .ride-nitro-head > span { font-size: 0; }
+  .ride-nitro-head b { font-size: 8px; margin: 0; }
+  .ride-nitro-bar { height: 5px; }
+  .ride-has-nitro .ride-voltage { top: 10px; bottom: auto; }
+  .ride-has-nitro .ride-gear strong { font-size: 32px; }
+  .ride-nitro-flare { width: 6px; }
+  .ride-nitro-show .ride-nitro-flare { width: 9px; }
+}
+@media (orientation: portrait) and (max-height: 730px) {
+  .ride-has-nitro .ride-gear strong { font-size: 32px; }
+  .ride-nitro-head b { font-size: 7px; }
+  .ride-nitro-head { justify-content: flex-end; }
+  .ride-nitro-head em { display: none; }
+  .ride-nitro { bottom: 7px; }
+}
+@media (orientation: portrait) and (max-height: 640px) {
+  .ride-has-nitro .ride-gear { margin-top: 5px; }
+  .ride-has-nitro .ride-gear strong { font-size: 28px; }
+}
+/* Tall phones have spare height: give it to the readings riders glance at. */
+@media (orientation: portrait) and (min-height: 731px) {
+  .ride-screen { grid-template-rows: 62px 57px minmax(0, 1fr) 116px 80px; }
+  .ride-cluster { grid-template-rows: minmax(0, 1fr) 124px; }
+  .ride-left-pod,
+  .ride-right-pod { height: 124px; }
+  .ride-gear strong,
+  .ride-has-nitro .ride-gear strong { font-size: 52px; }
+  .ride-battery-value strong { font-size: 42px; }
+  .ride-battery-value > span { font-size: 13px; }
+  .ride-voltage > strong { font-size: 20px; }
+  .ride-metrics > div > span { font-size: 11px; }
+  .ride-metrics strong { font-size: 32px; }
+  .ride-metrics strong small { font-size: 10px; }
+  .ride-dial-digits { font-size: 96px; }
+  .ride-header-actions { gap: 10px; }
+  .ride-icon-button { width: 38px; height: 38px; }
+  .ride-unit-button { min-height: 38px; padding: 6px 12px; }
+  .ride-unit-button b { font-size: 14px; }
+}
+
+/* 动态仪表共用布局 */
+.ride-screen.ride-motion {
+  --ride-bg: #07080d;
+  --ride-line: rgba(var(--hud-rgb), 0.17);
+  --ride-muted: #92a0b4;
+  --ride-soft: rgba(var(--hud-rgb), 0.10);
+  isolation: isolate;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(8px, 1.7vh, 18px);
+  background-image:
+    radial-gradient(ellipse at 14% 24%, rgba(var(--hud-rgb), 0.07), transparent 40%),
+    radial-gradient(ellipse at 92% 70%, #6265b415, transparent 47%),
+    radial-gradient(ellipse at 50% 106%, rgba(var(--hud-rgb), 0.13), transparent 64%);
+  transition: background-color 350ms ease;
+}
+.ride-motion:not(.ride-over) { --ride-accent: var(--hud-tone); }
+.ride-screen.ride-motion::before {
+  inset: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: radial-gradient(ellipse at 50% 35%, rgba(var(--hud-rgb), 0.06), transparent 56%);
+}
+.pulse-motion {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ride-screen.ride-motion::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(var(--hud-rgb), 0.20), transparent 15% 85%, rgba(var(--hud-rgb), 0.20));
+  opacity: var(--hud-edges, 0);
+  transition: opacity 180ms ease;
+}
+.ride-hud-overload .pulse-status:not(.warning),
+.ride-hud-overload .moto-state:not(.warning) {
+  color: #e8faff;
+  text-shadow: 0 0 12px rgba(var(--hud-rgb), 0.65);
+}
+.ride-hud-parked .pulse-speed-halo {
+  opacity: 0.45;
+}
+.pulse-number.parked > strong,
+.moto-number.parked > strong {
+  color: #bfe8ee;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-shadow: 0 0 25px #5bdcc31c;
+}
+.ride-hud-parked .pulse-speed-halo::before,
+.ride-hud-parked .pulse-speed-halo::after {
+  opacity: 0.35;
+}
+.ride-nitro-on .pulse-power-track > i.lit {
+  box-shadow: 0 0 13px rgba(var(--hud-rgb), 0.28);
+}
+.ride-nitro-on .pulse-power-light::after { animation-duration: 480ms; }
+.ride-motion .ride-header,
+.ride-hud-board,
+.ride-motion .ride-footer { position: relative; z-index: 1; }
+.ride-motion .ride-header {
+  padding-bottom: clamp(5px, 1.1vh, 12px);
+  border-bottom: 1px solid var(--ride-line);
+}
+.ride-motion .ride-header-actions > time { display: block; color: #cad5e6; }
+.ride-motion .ride-brand > strong { color: #edf6ff; }
+.ride-motion .ride-brand strong > span { color: #667086; }
+.ride-motion .ride-icon-button,
+.ride-motion .ride-unlock { background: #ffffff05; color: #c7d0df; border-color: var(--ride-line); }
+.ride-hud-board { min-width: 0; min-height: 0; height: 100%; touch-action: pan-y; }
+.ride-motion.ride-cockpit .ride-hud-board { touch-action: none; user-select: none; -webkit-user-select: none; }
+.ride-motion .ride-footer { padding: 0; border: 0; }
+.ride-motion .ride-footer-status strong,
+.ride-motion .ride-cockpit-record strong { color: #b1bfd2; }
+.ride-motion .ride-footer-status p,
+.ride-motion .ride-session-time { color: #7b8b9f; }
+.ride-motion .ride-footer-mark { border-color: var(--ride-line); color: var(--ride-muted); }
+.ride-motion .ride-footer-mark.active { color: var(--hud-tone); }
+.ride-motion .ride-connect-button { color: #080e17; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ride-motion .pulse-shift { animation: none; }
+  .ride-screen.ride-motion::after { opacity: 0; }
+}
+
+.ride-slip {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + 58px);
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 8px 8px;
+  border-radius: 999px;
+  border: 1px solid #ffb547;
+  background: #1a1206ee;
+  color: #ffd9a0;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 0 24px #ffb54733;
+}
+.ride-slip b {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ffb547;
+  color: #1a1206;
+  font: 700 11px var(--mono, monospace);
+  letter-spacing: 1px;
 }

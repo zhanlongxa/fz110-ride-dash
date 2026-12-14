@@ -1,5 +1,11 @@
 export type RideAction =
-  'connect' | 'pair' | 'disconnect' | 'tools' | 'mode' | 'settings' | 'help'
+  | 'connect'
+  | 'pair'
+  | 'disconnect'
+  | 'tools'
+  | 'mode'
+  | 'settings'
+  | 'help'
 
 export interface RideReadings {
   speed: number | null
@@ -8,7 +14,8 @@ export interface RideReadings {
   battery: number | null
   voltage: number | null
   range: number | null
-  temp: number | null
+  nosPercent: number | null
+  nosBoost: boolean | null
 }
 
 export interface RideConnection {

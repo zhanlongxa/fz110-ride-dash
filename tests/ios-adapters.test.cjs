@@ -227,8 +227,10 @@ test('rapid pause and restart never create overlapping register polling loops', 
   const cleanups = []
   const pending = []
   const awakeLeases = []
+  const archivedSamples = []
   let concurrent = 0, maximum = 0, calls = 0
-  const client = { readRegisterSoft: () => {
+  const client = { readRegisterSoft: (module, register) => {
+    if (register === 0x5e) return Promise.reject(new Error('register timeout'))
     calls++; concurrent++; maximum = Math.max(maximum, concurrent)
     return new Promise(resolve => pending.push(() => { concurrent--; resolve(new Uint8Array([0, 0])) }))
   } }
@@ -245,7 +247,13 @@ test('rapid pause and restart never create overlapping register polling loops', 
         return lease
       } }
       if (name === './fileExport') return { exportTextFile: async () => {} }
+      if (name === './ride/nitro') return load('ride/nitro', { './acceleration': load('ride/acceleration').api }).api
+      if (name === './ride/useRideHistory') return { useRideHistory: () => ({
+        ingest: sample => archivedSamples.push(sample), finish: async () => {}, flush: async () => {},
+      }) }
       if (name === './ride/model') return { RIDE_MAX_SPEED: 80 }
+      if (name === './ride/traction') return load('ride/traction').api
+      if (name === './registerScan') return load('registerScan').api
       throw new Error(name)
     },
   }
@@ -258,6 +266,12 @@ test('rapid pause and restart never create overlapping register polling loops', 
     await state.start()
     await tick()
     assert.equal(calls, 1)
+    state.apply('nos', new Uint8Array([90, 1]))
+    assert.ok(state.nosUpdatedAt.value > 0)
+    assert.equal(state.v.nosRaw, '5A 01')
+    await state.readField({ key: 'nos', board: 1, reg: 0x5e, len: 2 }, state.loopGeneration)
+    assert.equal(state.nosUpdatedAt.value, 0, 'a failed nitro read must invalidate its independent timestamp')
+    assert.equal(state.v.nosRaw, null)
     state.stop()
     const restart = state.start()
     await tick()
@@ -265,6 +279,7 @@ test('rapid pause and restart never create overlapping register polling loops', 
     pending.shift()()
     await tick()
     await restart
+    assert.equal(archivedSamples.length, 0, 'a response from the paused polling generation must not enter a ride')
     assert.equal(calls, 2)
     assert.equal(maximum, 1)
     props.rideMode = true

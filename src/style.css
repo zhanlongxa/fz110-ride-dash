@@ -2054,3 +2054,54 @@ body {
     padding-left: 29px;
   }
 }
+
+.scan-panel {
+  margin-bottom: 18px;
+}
+.scan-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0 10px;
+}
+.scan-controls .segmented {
+  flex-wrap: wrap;
+}
+.scan-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.scan-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--accent, #c6ff69);
+  transition: width 0.2s linear;
+}
+.scan-diff {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.scan-diff > div {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: 11px ui-monospace, monospace;
+}
+.scan-diff b {
+  color: var(--accent, #c6ff69);
+}
+.scan-diff i {
+  font-style: normal;
+  color: var(--muted);
+}

@@ -1,4 +1,15 @@
+import { createAccelerationState, observeAcceleration } from './acceleration'
+import { TractionMonitor, type SlipEvent } from './traction'
+
 export type RideEndReason = 'recording' | 'stopped' | 'disconnected' | 'paused' | 'background' | 'navigation' | 'recovered' | 'manual' | 'demo'
+
+export interface RideEvent {
+  type: 'acceleration' | 'slip'
+  at: number
+  speed: number
+  accel: number
+  powerCut?: boolean
+}
 
 export interface RidePoint {
   at: number
@@ -34,18 +45,26 @@ export interface RideSummary {
   sampleCount: number
   firstBattery: number | null
   lastBattery: number | null
+  accelerationCount?: number
+  slipCount?: number
 }
 
 export interface RideRecord extends RideSummary {
   points: RidePoint[]
+  events?: RideEvent[]
 }
 
 export const AUTO_STOP_MS = 180_000
 export const MAX_SAMPLE_GAP_MS = 3000
 
 export function summarizeRide(record: RideRecord): RideSummary {
-  const { points, ...summary } = record
-  return { ...summary, sampleCount: points.length }
+  const { points, events, ...summary } = record
+  return {
+    ...summary,
+    sampleCount: points.length,
+    accelerationCount: events?.filter(e => e.type === 'acceleration').length ?? summary.accelerationCount ?? 0,
+    slipCount: events?.filter(e => e.type === 'slip').length ?? summary.slipCount ?? 0,
+  }
 }
 
 function cleanPoint(input: RidePoint): RidePoint {
@@ -68,6 +87,9 @@ export class RideRecorder {
   private candidate: RideInput[] = []
   private previous: RidePoint | null = null
   private stoppedSince: number | null = null
+  private motion = createAccelerationState()
+  private traction = new TractionMonitor()
+  private openSlip: { event: RideEvent; source: SlipEvent } | null = null
 
   ingest(input: RideInput): RideRecord | null {
     if (input.demo || !Number.isFinite(input.at) || !Number.isFinite(input.speed) || input.speed < 0 || input.speed >= 300)
@@ -78,6 +100,7 @@ export class RideRecorder {
       finished = this.finish('disconnected')
     if (!this.active) {
       const previous = this.candidate.at(-1)
+      if (previous && input.at <= previous.at) return finished
       if (input.speed < 2) this.candidate = []
       else {
         if (previous && (input.at - previous.at > MAX_SAMPLE_GAP_MS || input.vehicle !== previous.vehicle))
@@ -90,7 +113,7 @@ export class RideRecorder {
             vehicle: start.vehicle, startedAt: start.at, endedAt: start.at, reason: 'recording',
             distanceKm: 0, movingMs: 0, observedMs: 0, powerMs: 0,
             consumedWh: 0, recoveredWh: 0, topSpeed: 0, peakPower: 0,
-            gapCount: 0, sampleCount: 0, firstBattery: null, lastBattery: null, points: [],
+            gapCount: 0, sampleCount: 0, firstBattery: null, lastBattery: null, points: [], events: [], accelerationCount: 0,
           }
           for (const point of this.candidate) this.append(cleanPoint(point))
           this.candidate = []
@@ -98,6 +121,7 @@ export class RideRecorder {
       }
       return finished
     }
+    if (this.previous && input.at - this.previous.at > MAX_SAMPLE_GAP_MS) this.stoppedSince = null
     this.append(cleanPoint(input))
     if (input.speed < 1) {
       this.stoppedSince ??= input.at
@@ -108,6 +132,26 @@ export class RideRecorder {
 
   private append(point: RidePoint) {
     const record = this.active!
+    const motion = observeAcceleration(this.motion, point.at, point.speed, point.power)
+    let lastEvent: RideEvent | undefined
+    for (let i = (record.events?.length ?? 0) - 1; i >= 0 && !lastEvent; i--)
+      if (record.events![i].type === 'acceleration') lastEvent = record.events![i]
+    const mark = motion.started && (!lastEvent || point.at - lastEvent.at >= 5000)
+    record.events ??= []
+    if (mark) {
+      record.events.push({ type: 'acceleration', at: point.at, speed: point.speed, accel: motion.accel })
+      record.accelerationCount = record.events.filter(e => e.type === 'acceleration').length
+    }
+    const slip = this.traction.observe(point.at, point.speed, point.power)
+    if (slip) {
+      const event: RideEvent = { type: 'slip', at: point.at, speed: point.speed, accel: slip.accel, powerCut: false }
+      record.events.push(event)
+      record.slipCount = record.events.filter(e => e.type === 'slip').length
+      this.openSlip = { event, source: slip }
+    } else if (this.openSlip?.source.powerCut) {
+      this.openSlip.event.powerCut = true
+      this.openSlip = null
+    }
     const previous = this.previous
     if (previous) {
       const dt = point.at - previous.at
@@ -133,7 +177,7 @@ export class RideRecorder {
       record.lastBattery = point.battery
     }
     const stored = record.points.at(-1)
-    if (!stored || point.gapBefore || point.at - stored.at >= 1000)
+    if (!stored || mark || slip || point.gapBefore || point.at - stored.at >= 1000)
       record.points.push(point)
     this.previous = point
     record.sampleCount = record.points.length
@@ -143,7 +187,7 @@ export class RideRecorder {
     if (!this.active) return null
     const points = this.active.points.slice()
     if (this.previous && points.at(-1)?.at !== this.previous.at) points.push(this.previous)
-    return { ...this.active, points, sampleCount: points.length }
+    return { ...this.active, points, events: this.active.events?.slice(), sampleCount: points.length }
   }
 
   finish(reason: RideEndReason): RideRecord | null {
@@ -152,6 +196,9 @@ export class RideRecorder {
     this.previous = null
     this.candidate = []
     this.stoppedSince = null
+    this.motion = createAccelerationState()
+    this.traction.reset()
+    this.openSlip = null
     return record ? { ...record, reason } : null
   }
 }

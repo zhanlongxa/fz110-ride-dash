@@ -1,0 +1,180 @@
+.ride-screen.ride-moto {
+  --ride-bg: #05080c;
+  --ride-line: #72b5dc2e;
+  --ride-muted: #91a5b7;
+  background-image: linear-gradient(135deg, #101b27, transparent 52%);
+}
+.ride-moto .moto-motion { opacity: 0.50; transition: opacity 180ms ease; }
+.ride-moto.ride-nitro-on .moto-motion { opacity: 0.95; }
+.ride-moto.ride-nitro-on .moto-speed-band { filter: drop-shadow(0 0 8px #76d4ff40); }
+.moto-cluster {
+  --moto-energy: #77dbff;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) clamp(60px, 20vh, 170px) auto;
+  gap: clamp(6px, 1.6vh, 18px);
+  height: 100%;
+  min-height: 0;
+  font-variant-numeric: tabular-nums;
+}
+.moto-cluster.moto-has-nitro { grid-template-rows: minmax(0, 1fr) clamp(60px, 20vh, 170px) auto auto; }
+.moto-cluster:not(.moto-has-nitro) { grid-template-rows: minmax(0, 1fr) clamp(60px, 20vh, 170px) auto; }
+.moto-main {
+  display: grid;
+  grid-template-columns: minmax(50px, 0.54fr) minmax(0, 2.7fr) minmax(44px, 0.52fr) minmax(96px, 1.2fr);
+  align-items: center;
+  column-gap: clamp(9px, 2vw, 30px);
+  min-height: 0;
+  min-width: 0;
+}
+.moto-battery {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-height: 0;
+  height: 100%;
+  max-height: 195px;
+  justify-content: center;
+}
+.moto-battery > span, .moto-gear > span {
+  color: var(--ride-muted);
+  font-size: clamp(9px, 1.65vh, 13px);
+}
+.moto-battery > strong { color: #b8ed8d; font: 700 clamp(20px, 4.9vh, 38px)/1 Arial,sans-serif; letter-spacing: -0.03em; }
+.moto-battery.low > strong { color: #ff927a; }
+.moto-battery small { color: var(--ride-muted); margin-left: 3px; font: 500 0.42em var(--mono); }
+.moto-battery-ladder { display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 3px; width: 100%; max-width: 72px; height: 65%; min-height: 40px; max-height: 115px; margin-top: 5px; }
+.moto-battery-ladder > i { flex: 1; width: calc(40% + var(--rung) * 6%); transform: skewX(-18deg); background: #7998a519; max-height: 10px; }
+.moto-battery-ladder > i.lit { background: #92dcec; }
+.moto-battery-ladder > i.lit:nth-child(n+7) { background: #afe58c; }
+.moto-battery-ladder > i.lit:nth-child(-n+2) { background: #e9ab6c; }
+.moto-battery.low .moto-battery-ladder > i.lit { background: #ff927a; }
+
+.moto-speed-stage {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  gap: clamp(5px, 1.5vh, 12px);
+}
+.moto-state { color: var(--ride-muted); font-size: clamp(10px, 1.5vh, 13px); letter-spacing: 0.07em; }
+.moto-state.active { color: #9de5ff; }
+.moto-state.warning { color: #ff927a; }
+.moto-number {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.10em;
+  font-size: clamp(54px, min(26vw, 40vh), 230px);
+  font-size: clamp(54px, min(26vw, 80cqh), 230px);
+  line-height: 0.84;
+  white-space: nowrap;
+}
+.moto-number > strong { font: italic 800 1em/0.84 Arial,sans-serif; color: #f0f8ff; letter-spacing: -0.075em; }
+.moto-number.empty > strong { font-weight: 500; color: #6f8192; }
+.ride-over .moto-number > strong { color: #ffb09b; }
+.moto-number > span { display: grid; gap: 7px; padding-bottom: 0.03em; }
+.moto-number b { color: #8bceeb; font: italic 600 0.23em/1 Arial,sans-serif; }
+.moto-number small { color: #c6d5e3; font: 600 clamp(9px, 1.7vh, 13px)/1 var(--mono); letter-spacing: 0.02em; }
+
+.moto-gear { display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--moto-gear); }
+.moto-gear-badge { display: grid; place-items: center; min-height: 42px; width: 100%; max-width: 69px; aspect-ratio: 1; border: 1px solid var(--moto-gear); background: color-mix(in srgb, var(--moto-gear) 7%, transparent); transform: skewX(-9deg); }
+.moto-gear-badge > strong { font: italic 600 clamp(26px, 7vh, 54px)/1 Arial,sans-serif; transform: skewX(9deg); }
+.moto-gear-badge.raw > strong { font-size: clamp(13px, 3vh, 23px); overflow-wrap: anywhere; }
+.moto-gear > b { font: 600 clamp(8px, 1.4vh, 11px)/1 var(--mono); letter-spacing: 0.03em; }
+.moto-gear-badge.shifting { animation: moto-gear-change 700ms ease-out; }
+@keyframes moto-gear-change {
+  0% { transform: skewX(-9deg) translateY(7px); opacity: 0.35; box-shadow: 0 0 0 12px transparent; }
+  30% { transform: skewX(-9deg) translateY(0); opacity: 1; box-shadow: 0 0 24px color-mix(in srgb, var(--moto-gear) 35%, transparent); }
+  100% { box-shadow: 0 0 0 transparent; }
+}
+
+.moto-power {
+  position: relative;
+  align-self: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 216px;
+  max-height: 100%;
+  aspect-ratio: 192/175;
+  color: var(--moto-energy);
+}
+.moto-power > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.moto-power line { stroke: #7190a321; stroke-width: 4; transition: stroke 180ms; }
+.moto-power line.lit { stroke: var(--moto-energy); }
+.moto-power > div { position: absolute; inset: 30% 0 13%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.moto-power span { color: var(--ride-muted); font-size: clamp(8px, 1.6vh, 13px); }
+.moto-power strong { color: #e2f5ff; font: 700 clamp(21px, 5.4vh, 40px)/1 Arial,sans-serif; letter-spacing: -0.025em; }
+.moto-power small { color: var(--ride-muted); font: 500 9px var(--mono); }
+.moto-regen { --moto-energy: #79efba; }
+.moto-regen .moto-power strong { color: #b9fadd; }
+.moto-power.unknown { --moto-energy: #8293a7; }
+
+.moto-speed-band { position: relative; min-height: 0; width: 100%; }
+.moto-speed-band > svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.moto-speed-piece { fill: #8297ac1f; transition: fill 180ms; }
+.moto-speed-piece.hot { fill: #d34c5238; }
+.moto-speed-piece.lit { fill: url(#moto-speed-color); }
+.moto-scale-line { fill: none; stroke: #c8e7f0b3; stroke-width: 2; }
+.moto-speed-band g line { stroke: #a5cce6; stroke-width: 1.5; }
+.moto-speed-band g.hot line { stroke: #ff7c70; }
+.moto-scale-labels { position: absolute; inset: 0; pointer-events: none; }
+.moto-scale-labels > span { position: absolute; transform: translate(-50%, -50%); color: #ccdfef; font: italic 650 clamp(10px, 2.7vh, 18px)/1 Arial,sans-serif; }
+.moto-scale-labels > span.hot { color: #ff8a78; }
+.ride-hud-overload .moto-speed-band { filter: drop-shadow(0 0 5px #66caff20); }
+
+.moto-nitro { display: flex; align-items: center; gap: 12px; color: #8ba3ba; font-size: clamp(9px, 1.5vh, 12px); }
+.moto-nitro > span { flex: none; }
+.moto-nitro > b { font: 600 0.95em var(--mono); min-width: 3em; text-align: right; }
+.moto-nitro-track { flex: 1; height: 3px; background: #77bdda1c; overflow: hidden; }
+.moto-nitro-track > i { display: block; height: 100%; position: relative; background: #73bad6; transition: width 180ms; overflow: hidden; }
+.moto-nitro.active { color: #afe6ff; }
+.moto-nitro.active .moto-nitro-track > i { background: #a2e9ff; }
+.moto-nitro.active .moto-nitro-track > i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, #fff, transparent); transform: translateX(-100%); animation: moto-nitro-stream 700ms linear infinite; }
+@keyframes moto-nitro-stream { to { transform: translateX(100%); } }
+
+.moto-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); column-gap: 12px; border-top: 1px solid var(--ride-line); padding-top: clamp(8px,1.7vh,17px); margin: 0; }
+.moto-summary > div:not(:first-child) { border-left: 1px solid var(--ride-line); padding-left: clamp(8px,2vw,24px); }
+.moto-summary dt { color: var(--ride-muted); font-size: clamp(9px,1.5vh,12px); margin-bottom: 5px; }
+.moto-summary dd { color: #dceefa; margin: 0; font: 600 clamp(18px,5vh,30px)/1 Arial,sans-serif; letter-spacing: -0.02em; white-space: nowrap; }
+.moto-summary small { color: var(--ride-muted); font: 500 0.4em var(--mono); margin-left: 4px; }
+.ride-theme-grid button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+@media (orientation: portrait) {
+  .moto-cluster { grid-template-rows: minmax(0,1fr) clamp(65px, 13vh, 120px) auto auto; gap: clamp(12px, 2.6vh, 26px); }
+  .moto-cluster:not(.moto-has-nitro) { grid-template-rows: minmax(0,1fr) clamp(65px,13vh,120px) auto; }
+  .moto-main { grid-template-columns: minmax(36px,0.4fr) minmax(0,2fr) minmax(46px,0.6fr); grid-template-rows: minmax(0,1fr) auto; gap: 8px; }
+  .moto-battery { grid-column: 1; grid-row: 1 / -1; height: 70%; align-self: center; max-height: 185px; gap: 8px; }
+  .moto-battery > strong { font-size: 22px; }
+  .moto-battery-ladder { width: 90%; max-height: 125px; }
+  .moto-speed-stage { grid-column: 2; grid-row: 1; align-content: center; justify-items: center; }
+  .moto-number { font-size: clamp(60px, min(29vw, 20vh), 160px); font-size: clamp(60px, min(29vw,75cqh),160px); }
+  .moto-number > span { gap: 5px; }
+  .moto-number small { font-size: 8px; }
+  .moto-gear { grid-column: 3; grid-row: 1; }
+  .moto-gear > span { font-size: 9px; white-space: nowrap; }
+  .moto-gear > b { font-size: 8px; }
+  .moto-gear-badge { min-height: 38px; }
+  .moto-gear-badge > strong { font-size: 33px; }
+  .moto-power { grid-column: 2 / -1; grid-row: 2; height: clamp(83px,14vh,135px); max-width: 170px; }
+  .moto-power strong { font-size: 28px; }
+  .moto-power span { font-size: 10px; }
+  .moto-state { font-size: 10px; }
+  .moto-scale-labels > span { font-size: 11px; }
+  .moto-summary { column-gap: 6px; }
+  .moto-summary > div:not(:first-child) { padding-left: 6px; }
+  .moto-summary dt { font-size: 9px; }
+  .moto-summary dd { font-size: clamp(18px,5.4vw,26px); }
+  .moto-summary small { display: block; margin: 5px 0 0; font-size: 8px; }
+}
+@media (orientation: portrait) and (max-height: 650px) {
+  .moto-cluster { gap: 9px; grid-template-rows: minmax(0,1fr) 65px auto auto; }
+  .moto-cluster:not(.moto-has-nitro) { grid-template-rows: minmax(0,1fr) 65px auto; }
+  .moto-power { height: 76px; }
+  .moto-power strong { font-size: 24px; }
+  .moto-battery { max-height: 132px; }
+  .moto-battery > strong { font-size: 20px; }
+  .moto-main { gap: 5px; }
+}

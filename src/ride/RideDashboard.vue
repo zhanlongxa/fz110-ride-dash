@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import DashIcon from '../DashIcon.vue'
 import { prepareDialog } from '../dialogs'
+import { appActive, onAppActivityChange } from '../appLifecycle'
+import EnergyRibbon from './EnergyRibbon.vue'
+import HudSprint from './HudSprint.vue'
+import PulseCluster from './PulseCluster.vue'
+import MotoCluster from './MotoCluster.vue'
+import RideArchive from './RideArchive.vue'
+import { createCockpitState, unlockCockpit, updateCockpit } from './cockpit'
+import { loadNitroEffectMode, screenNitro, type NitroEffectMode } from './visuals'
+import { createNitroState, stepNitro, resetNitroMotion, loadNitroMode, nitroVisual, type NitroMode, type NitroReading, type NitroStyle } from './nitro'
+import type { useRideHistory } from './useRideHistory'
 import {
   hasFreshSpeed,
   RIDE_HOT_SPEED,
@@ -18,12 +28,18 @@ const props = defineProps<{
   connection: RideConnection
   running: boolean
   updatedAt: number
+  powerUpdatedAt: number
+  nosUpdatedAt: number
+  telemetrySession: number
+  archive: ReturnType<typeof useRideHistory>
   awake: boolean
   tripKm: number | null
   topSpeed: number
   rideTime: string
   alertSpeed: number
   demo: boolean
+  slipAt: number
+  slipCut: boolean
 }>()
 const emit = defineEmits<{
   action: [action: RideAction]
@@ -34,12 +50,22 @@ const emit = defineEmits<{
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | null = null
 const options = ref<HTMLDialogElement | null>(null)
-type RideTheme = 'track' | 'color' | 'dial'
-const THEMES: RideTheme[] = ['track', 'color', 'dial']
-const linkedTheme = new URLSearchParams(location.search).get('theme') as RideTheme
-if (THEMES.includes(linkedTheme)) localStorage.setItem('fz110.ride.theme', linkedTheme)
+const archiveDialog = ref<InstanceType<typeof RideArchive> | null>(null)
+const cockpit = reactive(createCockpitState())
+function loadAutoCockpit() {
+  try { return localStorage.getItem('fz110.ride.autoCockpit') !== 'off' } catch { return true }
+}
+const autoCockpit = ref(loadAutoCockpit())
+const unlockProgress = ref(0)
+let unlockTimer: ReturnType<typeof setInterval> | null = null
+let unlockStartedAt = 0
+let unlockPointer: number | null = null
+const recordingLabel = computed(() => props.demo ? '演示数据 · 不存档' : props.archive.recording.value ? '正在记录行程' : '起步后自动记录')
+type RideTheme = 'track' | 'color' | 'dial' | 'hud' | 'moto'
+const THEMES: RideTheme[] = ['track', 'color', 'dial', 'hud', 'moto']
 const storedTheme = localStorage.getItem('fz110.ride.theme') as RideTheme
 const theme = ref<RideTheme>(THEMES.includes(storedTheme) ? storedTheme : 'track')
+const motionTheme = computed(() => theme.value === 'hud' || theme.value === 'moto')
 
 const SEGMENTS = 40
 const segmentAt = (kmh: number) => (kmh / RIDE_MAX_SPEED) * SEGMENTS
@@ -87,9 +113,111 @@ const live = computed(() =>
   ),
 )
 const speed = computed(() => (live.value ? props.readings.speed : null))
+const accelLevel = ref(0)
+const slowingLevel = ref(0)
+watch([speed, () => props.updatedAt, () => props.telemetrySession, appActive], ([s, at, session, active], [prev, prevAt, prevSession, wasActive]) => {
+  const dt = (at - prevAt) / 1000
+  if (!active || !wasActive || s === null || prev === null || s < 0.5 || session !== prevSession || dt > 1) {
+    accelLevel.value = 0
+    slowingLevel.value = 0
+  } else if (dt > 0) {
+    // Drive the effect by km/h per second so a faster read loop doesn't weaken it.
+    const rise = (s - prev) / Math.max(0.08, dt)
+    const target = Math.min(1, Math.max(0, (rise - 2.5) / 10))
+    const response = target > accelLevel.value ? 0.10 : 0.38
+    accelLevel.value += (target - accelLevel.value) * (1 - Math.exp(-dt / response))
+    const slowing = Math.min(1, Math.max(0, (-rise - 3) / 16))
+    slowingLevel.value += (slowing - slowingLevel.value) * (1 - Math.exp(-dt / 0.18))
+  }
+})
+const powerLive = computed(() => live.value && hasFreshSpeed(true, props.running, props.powerUpdatedAt, now.value))
+const NITRO_MODES: NitroMode[] = ['auto', 'sim', 'off']
+const NITRO_MODE_NAMES: Record<NitroMode, string> = { auto: '原厂', sim: '模拟', off: '关闭' }
+function savedNitroMode(): NitroMode {
+  try { return loadNitroMode(localStorage.getItem('fz110.ride.nitro')) } catch { return 'auto' }
+}
+const nitroMode = ref<NitroMode>(savedNitroMode())
+function savedNitroStyle(): NitroStyle {
+  try { return localStorage.getItem('fz110.ride.nitroStyle') === 'show' ? 'show' : 'ride' } catch { return 'ride' }
+}
+const nitroStyle = ref<NitroStyle>(savedNitroStyle())
+function savedEffectMode(): NitroEffectMode {
+  try { return loadNitroEffectMode(localStorage.getItem('fz110.ride.nitroEffect')) } catch { return 'auto' }
+}
+const effectMode = ref<NitroEffectMode>(savedEffectMode())
+const EFFECT_MODES: NitroEffectMode[] = ['auto', 'always', 'off']
+const EFFECT_NAMES: Record<NitroEffectMode, string> = { auto: '跟随氮气', always: '常开', off: '关闭' }
+function setEffectMode(next: NitroEffectMode) {
+  if (cockpit.locked) return
+  effectMode.value = next
+  try { localStorage.setItem('fz110.ride.nitroEffect', next) } catch {}
+}
+const nitroState = createNitroState()
+const idleNitro = (): NitroReading => ({ enabled: nitroMode.value !== 'off', source: 'none', level: null, ready: false, active: false, intensity: 0, phase: 'idle' })
+const nitro = ref<NitroReading>(idleNitro())
+let nitroTimer: ReturnType<typeof setInterval> | null = null
+let nitroAt = 0
+function clearNitro() {
+  resetNitroMotion(nitroState)
+  nitro.value = idleNitro()
+  nitroAt = 0
+}
+function tickNitro() {
+  if (!appActive.value) return clearNitro()
+  const at = performance.now()
+  const dt = nitroAt ? (at - nitroAt) / 1000 : 0.1
+  nitroAt = at
+  nitro.value = stepNitro(nitroState, {
+    now: Date.now(),
+    session: `${props.telemetrySession}:${props.demo ? 'demo' : props.connection.serial}`,
+    speed: speed.value,
+    speedUpdatedAt: props.updatedAt,
+    power: powerLive.value ? props.readings.power : null,
+    factoryPercent: live.value ? props.readings.nosPercent : null,
+    factoryBoost: live.value ? props.readings.nosBoost : null,
+    factoryUpdatedAt: props.nosUpdatedAt,
+    factoryVerified: nitroMode.value === 'auto',
+  }, nitroMode.value, dt)
+}
+function setNitroMode(next: NitroMode) {
+  if (cockpit.locked) return
+  nitroMode.value = next
+  try { localStorage.setItem('fz110.ride.nitro', next) } catch {}
+  tickNitro()
+}
+function setNitroStyle(next: NitroStyle) {
+  if (cockpit.locked) return
+  nitroStyle.value = next
+  try { localStorage.setItem('fz110.ride.nitroStyle', next) } catch {}
+}
+const nitroAppearance = computed(() => nitroVisual(nitro.value.intensity, nitroStyle.value))
+const nitroActive = computed(() => live.value && nitro.value.enabled && nitro.value.intensity > 0)
+const hudMoving = computed(() => (speed.value ?? 0) > 0.5 && appActive.value)
+const hudVisual = computed(() => screenNitro(speed.value, appActive.value, effectMode.value, accelLevel.value, nitro.value.intensity, nitro.value.active))
+const hudSprint = computed(() => hudVisual.value.intensity)
+const hudBoost = computed(() => hudVisual.value.boost)
+const hudOverload = computed(() => hudVisual.value.overload)
+const stoppedSince = ref<number | null>(null)
+watch([speed, () => props.telemetrySession, appActive], ([s, session, active], [, previousSession]) => {
+  if (session !== previousSession || !active || s === null || s > 0.5) stoppedSince.value = null
+  if (active && s !== null && s <= 0.5) stoppedSince.value ??= Date.now()
+}, { immediate: true })
+const hudParked = computed(() => speed.value !== null && stoppedSince.value !== null && now.value - stoppedSince.value >= 1000)
+const nitroLabel = computed(() => nitroMode.value === 'auto' ? '原厂氮气' : '模拟充能')
+const nitroCaption = computed(() => {
+  if (!live.value) return '待机'
+  if (nitro.value.source === 'none' || nitro.value.level === null)
+    return nitroMode.value === 'auto' ? '等待原厂数据' : '等待模拟数据'
+  if (nitro.value.phase === 'release') return '渐退'
+  if (nitro.value.active) return 'BOOST'
+  if (nitro.value.ready) return '就绪'
+  return '充能中'
+})
+watch(() => [props.telemetrySession, props.connection.connected, props.connection.authenticated, props.running, props.demo] as const, clearNitro, { flush: 'sync' })
+const slipRecent = computed(() => live.value && props.slipAt > 0 && now.value - props.slipAt < 3000)
 const segments = computed(() => speedSegments(speed.value))
 const needleAngle = computed(() => dialAngle(speed.value ?? 0))
-const dialFill = computed(
+const speedFill = computed(
   () => (Math.min(RIDE_MAX_SPEED, Math.max(0, speed.value ?? 0)) / RIDE_MAX_SPEED) * 100,
 )
 const overLimit = computed(
@@ -131,7 +259,7 @@ const hint = computed(() => {
   if (!props.connection.connected)
     return '连接车辆后，自动开启实时仪表与屏幕常亮'
   if (!props.connection.authenticated)
-    return '完成一次按键配对，这台设备会记住车辆'
+    return '再点一次下方按钮，然后在车上按确认键'
   if (!live.value) return '当前读数已隐藏，等待读取最新数据'
   return props.awake ? '屏幕常亮已开启' : '保持应用在前台运行'
 })
@@ -144,16 +272,35 @@ const time = computed(() =>
 )
 const value = (n: number | null, digits = 0) =>
   n === null ? '—' : n.toFixed(digits)
-const gearLabel = computed(
-  () =>
-    (
-      {
-        '1': 'ECO',
-        '2': 'DRIVE',
-        '3': 'SPORT',
-      } as Record<string, string>
-    )[props.readings.gear ?? ''] ?? 'RAW',
-)
+// 0x09 的 0 是推行 A。停车画面独立于车辆上报的实际档位。
+const GEAR_LABELS: Record<string, string> = {
+  P: 'PARK',
+  A: '推行',
+  '1': 'ECO',
+  '2': 'DRIVE',
+  '3': 'SPORT',
+}
+const gearLabel = computed(() => GEAR_LABELS[props.readings.gear ?? ''] ?? 'RAW')
+const hudGear = computed(() => live.value ? props.readings.gear : null)
+const HUD_PALETTES: Record<string, [string, string]> = {
+  P: ['#bfe8ee', '191, 232, 238'],
+  A: ['#9ad0ff', '154, 208, 255'],
+  '1': ['#6ff3c5', '111, 243, 197'],
+  '2': ['#68bcff', '104, 188, 255'],
+  '3': ['#ff735b', '255, 115, 91'],
+}
+const hudPalette = computed(() => theme.value === 'moto' ? ['#77dbff', '119, 219, 255'] : HUD_PALETTES[hudGear.value ?? ''] ?? ['#c0a3ff', '192, 163, 255'])
+const gearShift = ref(0)
+const gearShifting = ref(false)
+let gearShiftTimer: ReturnType<typeof setTimeout> | null = null
+watch([hudGear, () => props.telemetrySession, appActive, theme], ([gear, session, active, currentTheme], [previous, previousSession, wasActive, previousTheme]) => {
+  if (gearShiftTimer) clearTimeout(gearShiftTimer)
+  gearShifting.value = false
+  if (!active || !wasActive || !motionTheme.value || currentTheme !== previousTheme || !gear || !previous || session !== previousSession || gear === previous) return
+  gearShift.value++
+  gearShifting.value = true
+  gearShiftTimer = setTimeout(() => { gearShifting.value = false }, 700)
+})
 function primaryAction() {
   if (
     !props.connection.available ||
@@ -167,10 +314,12 @@ function primaryAction() {
   emit('start')
 }
 function openOptions() {
+  if (cockpit.locked) return
   prepareDialog(options.value)
   options.value?.showModal()
 }
 function setTheme(next: RideTheme) {
+  if (cockpit.locked) return
   theme.value = next
   localStorage.setItem('fz110.ride.theme', next)
 }
@@ -179,6 +328,8 @@ const THEME_NAMES: Record<RideTheme, string> = {
   track: '赛车仪表',
   color: '彩屏仪表',
   dial: '摩托表盘',
+  hud: '脉冲档域',
+  moto: 'Moto Sport',
 }
 const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -188,6 +339,7 @@ function showToast(text: string, ms = 1400) {
   toastTimer = setTimeout(() => (toast.value = ''), ms)
 }
 function cycleTheme(step = 1) {
+  if (cockpit.locked) return
   const i = THEMES.indexOf(theme.value)
   const next = THEMES[(i + step + THEMES.length) % THEMES.length]
   setTheme(next)
@@ -196,10 +348,11 @@ function cycleTheme(step = 1) {
 
 let swipeStart: { x: number; y: number; id: number } | null = null
 function swipeDown(event: PointerEvent) {
-  if (event.pointerType === 'mouse') return
+  if (cockpit.locked || event.pointerType === 'mouse') return
   swipeStart = { x: event.clientX, y: event.clientY, id: event.pointerId }
 }
 function swipeUp(event: PointerEvent) {
+  if (cockpit.locked) { swipeStart = null; return }
   if (!swipeStart || swipeStart.id !== event.pointerId) return
   const dx = event.clientX - swipeStart.x
   const dy = event.clientY - swipeStart.y
@@ -221,22 +374,105 @@ function alertChanged(event: Event) {
   emit('alert', next)
 }
 function optionAction(action: RideAction) {
+  if (cockpit.locked) return
   options.value?.close()
   emit('action', action)
 }
 function toggleDemo() {
+  if (cockpit.locked) return
   options.value?.close()
   emit('demo')
 }
 function openTools() {
+  if (cockpit.locked) return
   options.value?.close()
   emit('action', 'tools')
 }
+function openArchive() {
+  if (cockpit.locked) return
+  options.value?.close()
+  archiveDialog.value?.open()
+}
+function lockCockpit() {
+  cancelUnlock()
+  cockpit.locked = true
+}
+function changeAutoCockpit(event: Event) {
+  autoCockpit.value = (event.target as HTMLInputElement).checked
+  try { localStorage.setItem('fz110.ride.autoCockpit', autoCockpit.value ? 'on' : 'off') } catch {}
+}
+function cancelUnlock() {
+  if (unlockTimer) clearInterval(unlockTimer)
+  unlockTimer = null
+  unlockPointer = null
+  unlockProgress.value = 0
+}
+function startUnlock() {
+  if (!cockpit.locked || unlockTimer) return
+  unlockStartedAt = performance.now()
+  unlockTimer = setInterval(() => {
+    unlockProgress.value = Math.min(1, (performance.now() - unlockStartedAt) / 1600)
+    if (unlockProgress.value >= 1) {
+      cancelUnlock()
+      unlockCockpit(cockpit)
+      showToast('已退出座舱，可调整仪表', 1800)
+    }
+  }, 40)
+}
+function unlockDown(event: PointerEvent) {
+  if (event.button !== 0) return
+  unlockPointer = event.pointerId
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  startUnlock()
+}
+function unlockMove(event: PointerEvent) {
+  if (unlockPointer !== event.pointerId) return
+  const r = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  if (event.clientX < r.left - 12 || event.clientX > r.right + 12 || event.clientY < r.top - 12 || event.clientY > r.bottom + 12) cancelUnlock()
+}
+function unlockKey(event: KeyboardEvent) {
+  if (![' ', 'Enter'].includes(event.key)) return
+  event.preventDefault()
+  if (!event.repeat) startUnlock()
+}
+const COCKPIT_DISCONNECT_EXIT_MS = 10_000
+let disconnectedSince: number | null = null
+watch([speed, live, now, autoCockpit], () => {
+  const at = Date.now()
+  updateCockpit(cockpit, speed.value, live.value, autoCockpit.value && !props.demo, at)
+  if (!cockpit.locked || props.demo || props.connection.connected) {
+    disconnectedSince = null
+    return
+  }
+  disconnectedSince ??= at
+  if (at - disconnectedSince >= COCKPIT_DISCONNECT_EXIT_MS) {
+    disconnectedSince = null
+    cancelUnlock()
+    unlockCockpit(cockpit)
+    showToast('车辆已断开，已退出座舱', 2400)
+  }
+})
+watch(() => cockpit.locked, locked => {
+  if (!locked) return
+  swipeStart = null
+  options.value?.close()
+  archiveDialog.value?.close()
+  showToast('骑行座舱已开启 · 长按底部退出', 2200)
+})
+const removeActivityListener = onAppActivityChange(active => {
+  if (!active) cancelUnlock()
+  clearNitro()
+})
 onMounted(() => {
   prepareDialog(options.value)
   clock = setInterval(() => {
     now.value = Date.now()
+    if (now.value - props.updatedAt > 500) {
+      accelLevel.value = 0
+      slowingLevel.value = 0
+    }
   }, 500)
+  nitroTimer = setInterval(tickNitro, 100)
   const params = new URLSearchParams(location.search)
   if (params.has('switched')) {
     params.delete('switched')
@@ -247,7 +483,11 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  cancelUnlock()
+  if (gearShiftTimer) clearTimeout(gearShiftTimer)
+  removeActivityListener()
   if (clock) clearInterval(clock)
+  if (nitroTimer) clearInterval(nitroTimer)
   if (toastTimer) clearTimeout(toastTimer)
   options.value?.close()
 })
@@ -262,10 +502,52 @@ onBeforeUnmount(() => {
         'ride-live': live,
         'ride-connecting': connection.busy,
         'ride-over': overLimit,
+        'ride-cockpit': cockpit.locked,
+        'ride-nitro-on': motionTheme ? hudBoost : nitroActive,
+        'ride-nitro-show': nitroStyle === 'show',
+        'ride-motion': motionTheme,
+        'ride-hud-overload': motionTheme && hudOverload,
+        'ride-hud-shifting': motionTheme && gearShifting,
+        'ride-hud-parked': motionTheme && hudParked,
+        'ride-effect-always': motionTheme && hudVisual.always,
       },
     ]"
+    :style="{
+      '--nitro-intensity': nitroAppearance.intensity,
+      '--nitro-period': `${nitroAppearance.period}s`,
+      '--hud-sprint': motionTheme ? hudSprint : 0,
+      '--hud-edges': motionTheme ? Math.max(hudVisual.edges, hudSprint) : 0,
+      '--hud-brake': motionTheme && hudMoving ? slowingLevel : 0,
+      '--hud-pace': motionTheme && hudMoving ? speedFill / 100 : 0,
+      '--hud-tone': hudPalette[0],
+      '--hud-rgb': hudPalette[1],
+    }"
     aria-label="骑行仪表"
   >
+    <HudSprint
+      v-if="motionTheme"
+      :key="theme"
+      :class="{ 'moto-motion': theme === 'moto' }"
+      :speed="speed"
+      :intensity="hudSprint"
+      :edge-level="hudVisual.edges"
+      :slowing="hudMoving ? slowingLevel : 0"
+      :boost="hudBoost"
+      :overload="hudOverload"
+      :shift="gearShift"
+      :tone="hudPalette[1]"
+      :session="telemetrySession"
+      :style-mode="nitroStyle"
+      :always="hudVisual.always"
+    />
+    <template v-else>
+      <i class="ride-nitro-flare left" aria-hidden="true" /><i class="ride-nitro-flare right" aria-hidden="true" />
+    </template>
+    <Transition name="ride-toast">
+      <div v-if="slipRecent" class="ride-slip" role="status">
+        <b>TCS?</b><span>疑似打滑{{ slipCut ? ' · 动力已收回' : '' }}</span>
+      </div>
+    </Transition>
     <header class="ride-header">
       <div class="ride-brand">
         <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -280,29 +562,11 @@ onBeforeUnmount(() => {
         ><span class="ride-signal" aria-hidden="true"
           ><i /><i /><i /><i
         /></span>
-      </div>
-      <div class="ride-header-actions">
-        <button
-          v-if="connection.nativeContainer"
-          class="ride-mode"
-          :class="`ride-mode-${connection.displayMode}`"
-          :disabled="connection.busy || connection.switchingMode"
-          :aria-label="`当前为${modeName}，点按切换到${switchTarget}`"
-          @click="emit('action', 'mode')"
-        >
-          <span class="ride-mode-dot" />{{ modeName
-          }}<DashIcon name="swap" :size="15" /></button
-        ><span v-else class="ride-web-label">网页仪表</span
+      </div>      <div class="ride-header-actions">
+        <span v-if="cockpit.locked" class="ride-cockpit-badge"><DashIcon name="lock" :size="14" />骑行座舱</span>
+        <time>{{ time }}</time
         ><button
-          class="ride-theme-button"
-          :aria-label="`当前${THEME_NAMES[theme]}，点按切换仪表风格`"
-          @click="cycleTheme()"
-        >
-          <DashIcon name="gauge" :size="17" /><span>{{
-            THEME_NAMES[theme]
-          }}</span></button
-        ><time>{{ time }}</time
-        ><button
+          v-if="!cockpit.locked"
           class="ride-icon-button"
           aria-label="仪表设置与工具"
           @click="openOptions"
@@ -313,6 +577,36 @@ onBeforeUnmount(() => {
     </header>
 
     <div
+      v-if="motionTheme"
+      class="ride-hud-board"
+      @pointerdown="swipeDown"
+      @pointerup="swipeUp"
+      @pointercancel="swipeStart = null"
+    >
+      <component
+        :is="theme === 'moto' ? MotoCluster : PulseCluster"
+        :speed="speed"
+        :readings="readings"
+        :power-fresh="powerLive"
+        :gear="hudGear"
+        :gear-label="gearLabel"
+        :shifting="gearShifting"
+        :shift="gearShift"
+        :boost="hudBoost"
+        :overload="hudOverload"
+        :parked="hudParked"
+        :effect-always="hudVisual.always"
+        :over-limit="overLimit"
+        :nitro="nitro"
+        :nitro-label="nitroLabel"
+        :nitro-caption="nitroCaption"
+        :trip="tripKm"
+        :top-speed="updatedAt ? topSpeed : null"
+      />
+    </div>
+
+    <div
+      v-if="!motionTheme"
       class="ride-speed-strip"
       :aria-label="`速度条，刻度 0 至 ${RIDE_MAX_SPEED} 公里每小时`"
     >
@@ -338,19 +632,20 @@ onBeforeUnmount(() => {
     </div>
 
     <div
+      v-if="!motionTheme"
       class="ride-cluster"
       @pointerdown="swipeDown"
       @pointerup="swipeUp"
       @pointercancel="swipeStart = null"
     >
-      <aside class="ride-left-pod">
+      <aside class="ride-left-pod" :class="{ 'ride-has-nitro': nitro.enabled }">
         <div class="ride-pod-label">
           <DashIcon name="gauge" :size="17" />DRIVE MODE
         </div>
         <div class="ride-gear">
           <strong
             :class="{ 'ride-gear-raw': live && (readings.gear?.length ?? 0) > 1 }"
-            >{{ live ? (readings.gear ?? '—') : '—' }}</strong
+            >{{ live ? (hudGear ?? '—') : '—' }}</strong
           ><span>{{
             live ? gearLabel : 'STANDBY'
           }}</span>
@@ -361,6 +656,25 @@ onBeforeUnmount(() => {
             >{{ value(live ? readings.voltage : null, 1)
             }}<small>V</small></strong
           >
+        </div>
+        <div
+          v-if="nitro.enabled"
+          class="ride-nitro"
+          :class="{ ready: live && nitro.ready, active: nitroActive }"
+          :role="live && nitro.level !== null ? 'meter' : 'status'"
+          :aria-label="nitroLabel"
+          :aria-valuetext="live && nitro.level !== null ? `${nitroLabel} ${Math.round(nitro.level)}%，${nitroCaption}` : nitroCaption"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="live && nitro.level !== null ? Math.round(nitro.level) : undefined"
+        >
+          <div class="ride-nitro-head">
+            <span>NITRO<b>{{ nitroLabel }}</b></span
+            ><em>{{ nitroCaption }}</em>
+          </div>
+          <div class="ride-nitro-bar">
+            <i :style="{ width: `${live ? nitro.level ?? 0 : 0}%` }" /><span />
+          </div>
         </div>
       </aside>
       <div v-if="theme === 'dial'" class="ride-speed-stage ride-dial-stage">
@@ -384,7 +698,7 @@ onBeforeUnmount(() => {
             :d="dialTrack"
             class="ride-dial-fill"
             pathLength="100"
-            :stroke-dasharray="`${dialFill} 100`"
+            :stroke-dasharray="`${speedFill} 100`"
           />
           <line
             v-for="tick in dialTicks"
@@ -440,6 +754,7 @@ onBeforeUnmount(() => {
             }}
           </text>
         </svg>
+        <EnergyRibbon class="ride-dial-energy" :power="readings.power" :fresh="powerLive" :gear="readings.gear" />
       </div>
       <div v-else class="ride-speed-stage">
         <div class="ride-horizon" aria-hidden="true"><span /><span /></div>
@@ -466,10 +781,7 @@ onBeforeUnmount(() => {
           >
         </div>
         <span class="ride-kmh">km/h</span>
-        <div class="ride-speed-base">
-          <span /><b>{{ live ? 'LIVE TELEMETRY' : 'CONNECT TO YOUR RIDE' }}</b
-          ><span />
-        </div>
+        <EnergyRibbon class="ride-live-energy" :power="readings.power" :fresh="powerLive" :gear="readings.gear" />
       </div>
       <aside
         class="ride-right-pod"
@@ -505,7 +817,7 @@ onBeforeUnmount(() => {
       </aside>
     </div>
 
-    <div class="ride-metrics">
+    <div v-if="!motionTheme" class="ride-metrics">
       <div>
         <span><DashIcon name="route" :size="15" />预计续航</span
         ><strong
@@ -515,12 +827,12 @@ onBeforeUnmount(() => {
       <div>
         <span
           ><DashIcon name="power" :size="15" />{{
-            readings.power !== null && readings.power < 0 && live
+            readings.power !== null && readings.power < 0 && powerLive
               ? '能量回收'
               : '实时功率'
           }}</span
         ><strong
-          >{{ value(live ? readings.power : null) }}<small>W</small></strong
+          >{{ value(powerLive ? readings.power : null) }}<small>W</small></strong
         >
       </div>
       <div>
@@ -535,7 +847,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <footer class="ride-footer">
+    <footer v-if="cockpit.locked" class="ride-footer ride-cockpit-footer">
+      <div class="ride-cockpit-record"><span :class="{ recording: archive.recording.value }" /><div><strong>{{ recordingLabel }}</strong><small>{{ live ? rideTime : status }}</small></div></div>
+      <button class="ride-unlock" :style="{ '--unlock-progress': unlockProgress }" aria-label="按住 1.6 秒退出骑行座舱" @pointerdown="unlockDown" @pointermove="unlockMove" @pointerup="cancelUnlock" @pointercancel="cancelUnlock" @lostpointercapture="cancelUnlock" @keydown="unlockKey" @keyup="cancelUnlock" @blur="cancelUnlock" @contextmenu.prevent @click.prevent>
+        <i aria-hidden="true" /><DashIcon name="lock" :size="16" /><span>{{ unlockProgress ? '继续按住…' : '长按退出座舱' }}</span>
+      </button>
+    </footer>
+    <footer v-else class="ride-footer">
       <div class="ride-footer-status">
         <span class="ride-footer-mark" :class="{ active: live }"
           ><DashIcon :name="live ? 'check' : 'bluetooth'" :size="16"
@@ -544,7 +862,7 @@ onBeforeUnmount(() => {
           <strong>{{
             live ? connection.serial || 'FZ110 已连接' : status
           }}</strong>
-          <p>{{ hint }}</p>
+          <p>{{ live ? recordingLabel + ' · ' + hint : hint }}</p>
         </div>
       </div>
       <button
@@ -607,27 +925,47 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div class="ride-option-row">
+      <label for="ride-auto-cockpit">自动进入骑行座舱<small>起步后锁住菜单与滑动，长按退出；断连 10 秒自动退出，演示模式不自动进入</small></label>
+      <input id="ride-auto-cockpit" class="ride-toggle" type="checkbox" :checked="autoCockpit" @change="changeAutoCockpit" />
+    </div>
+    <div class="ride-option-row ride-option-themes">
       <span>仪表风格</span>
+      <div class="segmented ride-theme-grid">
+        <button
+          v-for="t in THEMES"
+          :key="t"
+          :class="{ active: theme === t }"
+          :aria-pressed="theme === t"
+          @click="setTheme(t)"
+        >
+          {{ THEME_NAMES[t] }}
+        </button>
+      </div>
+    </div>
+    <div class="ride-option-row">
+      <span>氮气风格动效<small>原厂：页面只跟车上 0x5E 余量/喷射同步，读不到就停，不改车。模拟：按车速假装充能，仅展示</small></span>
       <div class="segmented">
         <button
-          :class="{ active: theme === 'track' }"
-          :aria-pressed="theme === 'track'"
-          @click="setTheme('track')"
+          v-for="m in NITRO_MODES"
+          :key="m"
+          :class="{ active: nitroMode === m }"
+          :aria-pressed="nitroMode === m"
+          @click="setNitroMode(m)"
         >
-          赛车仪表</button
-        ><button
-          :class="{ active: theme === 'color' }"
-          :aria-pressed="theme === 'color'"
-          @click="setTheme('color')"
-        >
-          彩屏仪表</button
-        ><button
-          :class="{ active: theme === 'dial' }"
-          :aria-pressed="theme === 'dial'"
-          @click="setTheme('dial')"
-        >
-          摩托表盘
+          {{ NITRO_MODE_NAMES[m] }}
         </button>
+      </div>
+    </div>
+    <div v-if="motionTheme" class="ride-option-row ride-effect-options">
+      <span>屏幕氮气特效<small>跟随氮气：巡航保留边缘流光，喷射跟随所选原厂或模拟数据。常开：停车也展示。断连后停止</small></span>
+      <div class="segmented">
+        <button v-for="mode in EFFECT_MODES" :key="mode" :class="{ active: effectMode === mode }" :aria-pressed="effectMode === mode" @click="setEffectMode(mode)">{{ EFFECT_NAMES[mode] }}</button>
+      </div>
+    </div>
+    <div class="ride-option-row">
+      <span>动效强度<small>骑行柔和，展示增强换挡光幕和氮气流光</small></span>
+      <div class="segmented">
+        <button v-for="style in (['ride', 'show'] as const)" :key="style" :class="{ active: nitroStyle === style }" :aria-pressed="nitroStyle === style" @click="setNitroStyle(style)">{{ style === 'ride' ? '骑行' : '展示' }}</button>
       </div>
     </div>
     <div class="ride-option-row">
@@ -649,6 +987,8 @@ onBeforeUnmount(() => {
       连接成功后自动读取数据并保持屏幕常亮。支持横屏、竖屏，断开连接时隐藏实时读数。
     </p>
     <div class="ride-option-buttons">
+      <button class="button" @click="lockCockpit"><DashIcon name="lock" :size="17" />立即进入骑行座舱<DashIcon name="arrow" :size="16" /></button>
+      <button class="button" @click="openArchive"><DashIcon name="history" :size="17" />骑行档案与回放 <span class="ride-archive-count">{{ archive.count.value }} 次</span><DashIcon name="arrow" :size="16" /></button>
       <button
         class="button"
         :disabled="!demo && (connection.connected || connection.busy)"
@@ -683,6 +1023,7 @@ onBeforeUnmount(() => {
       当前：<b>{{ modeName }}</b>。App 本地版不用联网，打开就用；在线网页版加载你在网上发布的最新页面。两者切换会断开车辆，需要重新连接。
     </p>
   </dialog>
+  <RideArchive ref="archiveDialog" :archive="archive" />
 </template>
 
 <style src="./ride.css"></style>

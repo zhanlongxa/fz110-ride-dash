@@ -5,6 +5,22 @@ import { requestScreenAwake } from './screenAwake'
 import { exportTextFile } from './fileExport'
 import { appActive, onAppActivityChange } from './appLifecycle'
 import RideDashboard from './ride/RideDashboard.vue'
+import { useRideHistory } from './ride/useRideHistory'
+import { decodeNitroRegister } from './ride/nitro'
+import { TractionMonitor, type SlipEvent } from './ride/traction'
+import {
+  bytesHex,
+  diffSnapshots,
+  hex,
+  snapshotCsv,
+  SCAN_BOARDS,
+  SCAN_FIRST,
+  SCAN_GIVE_UP_AFTER,
+  SCAN_LAST,
+  SCAN_TIMEOUT_MS,
+  type RegisterSnapshot,
+} from './registerScan'
+import type { RideEndReason } from './ride/history'
 import {
   RIDE_MAX_SPEED,
   type RideAction,
@@ -31,6 +47,7 @@ const emit = defineEmits<{
   log: [text: string, level?: 'info' | 'ok' | 'warn' | 'error']
   rideAction: [action: RideAction]
 }>()
+const archive = useRideHistory()
 
 interface Field {
   key: string
@@ -38,6 +55,8 @@ interface Field {
   reg: number
   len: number
   fast?: boolean
+  // Read every other fast cycle (~0.6 s): too slow for speed, too fast for the slow rotation (~3.7 s).
+  medium?: boolean
 }
 
 const FIELDS: Field[] = [
@@ -51,12 +70,13 @@ const FIELDS: Field[] = [
   { key: 'tripAvg', board: 0x01, reg: 0x27, len: 2 },
   { key: 'rideSec', board: 0x01, reg: 0xba, len: 2 },
   { key: 'odometer', board: 0x01, reg: 0xb7, len: 4 },
-  { key: 'temp', board: 0x01, reg: 0x23, len: 2 },
+  { key: 'nos', board: 0x01, reg: 0x5e, len: 2, fast: true },
   { key: 'tpms', board: 0x04, reg: 0x8a, len: 10 },
 ]
 
-// FZ110 档位 1/2/3；推车、倒车对应的数值未在车上核对，先显示原始码
+// FZ110：0=推行 A；1/2/3=骑行档。倒车等未核对的仍显示原始码
 const GEARS: Record<number, string> = {
+  0: 'A',
   1: '1',
   2: '2',
   3: '3',
@@ -75,7 +95,9 @@ const v = reactive({
   tripAvg: null as number | null,
   rideSec: null as number | null,
   odometer: null as number | null,
-  temp: null as number | null,
+  nosPercent: null as number | null,
+  nosBoost: null as boolean | null,
+  nosRaw: null as string | null,
   frontBar: null as number | null,
   rearBar: null as number | null,
   frontC: null as number | null,
@@ -93,11 +115,11 @@ const fieldNames: Record<string, string> = {
   tripAvg: '平均车速',
   rideSec: '骑行时长',
   odometer: '总里程',
-  temp: '温度',
+  nos: '原厂氮气 0x5E',
   tpms: '胎压与胎温',
 }
 const unsupported = computed(() =>
-  FIELDS.filter((f) => (missing[f.key] ?? 0) >= 3).map(
+  FIELDS.filter((f) => f.key !== 'speed' && (missing[f.key] ?? 0) >= 3).map(
     (f) => fieldNames[f.key] ?? f.key,
   ),
 )
@@ -161,13 +183,25 @@ const accel = reactive({
 
 interface Sample {
   t: number
+  wall: number
   speed: number
   power: number | null
   voltage: number | null
+  nosRaw: string | null
+  nosPercent: number | null
+  nosBoost: boolean | null
+  nosAgeMs: number | null
+  slip: SlipEvent | null
 }
+const traction = new TractionMonitor()
+const lastSlip = ref<SlipEvent | null>(null)
+const slipCount = ref(0)
 const samples: Sample[] = []
 const sampleCount = ref(0)
 const speedUpdatedAt = ref(0)
+const powerUpdatedAt = ref(0)
+const nosUpdatedAt = ref(0)
+const telemetrySession = ref(0)
 const exportingCsv = ref(false)
 const graph = ref<HTMLCanvasElement | null>(null)
 const graphWindow = ref(60)
@@ -211,7 +245,7 @@ let demoClock = 0
 let demoBattery = 0
 let demoRideSec = 0
 const DEMO_TICK_MS = 200
-const DEMO_CYCLE_S = 42
+const DEMO_CYCLE_S = 17
 const rideConnection = computed<RideConnection>(() =>
   demo.value
     ? {
@@ -278,9 +312,14 @@ function apply(key: string, b: Uint8Array) {
       v.odometer = u16(b) + u16(b, 2) * 65536
       if (session.startOdo === null) session.startOdo = v.odometer
       break
-    case 'temp':
-      v.temp = i16(b)
+    case 'nos': {
+      const decoded = decodeNitroRegister(b)
+      v.nosPercent = decoded.percent
+      v.nosBoost = decoded.boost
+      v.nosRaw = decoded.raw
+      nosUpdatedAt.value = decoded.raw === null ? 0 : Date.now()
       break
+    }
     case 'tpms':
       v.rearBar = b[2] ? b[2] / 50 : null
       v.frontBar = b[3] ? b[3] / 50 : null
@@ -291,10 +330,34 @@ function apply(key: string, b: Uint8Array) {
 }
 
 function onSpeed(s: number) {
-  speedUpdatedAt.value = Date.now()
+  const wallTime = Date.now()
+  speedUpdatedAt.value = wallTime
   const now = performance.now()
   v.speed = s
-  samples.push({ t: now, speed: s, power: v.power, voltage: v.voltage })
+  if (!demo.value)
+    archive.ingest({
+      at: wallTime, speed: s,
+      power: wallTime - powerUpdatedAt.value < 3000 ? v.power : null,
+      voltage: v.voltage, battery: v.battery, gear: v.gear,
+      vehicle: props.connection.serial || 'FZ110',
+    })
+  const nosFresh = nosUpdatedAt.value > 0
+  const slip = traction.observe(
+    wallTime, s, wallTime - powerUpdatedAt.value < 3000 ? v.power : null,
+  )
+  if (slip) {
+    lastSlip.value = slip
+    slipCount.value++
+    emit('log', `疑似打滑：${s.toFixed(1)} km/h，轮速每秒升 ${slip.accel.toFixed(0)} km/h（推断，非车辆 TCS 信号）`, 'warn')
+  }
+  samples.push({
+    slip,
+    t: now, wall: wallTime, speed: s, power: v.power, voltage: v.voltage,
+    nosRaw: nosFresh ? v.nosRaw : null,
+    nosPercent: nosFresh ? v.nosPercent : null,
+    nosBoost: nosFresh ? v.nosBoost : null,
+    nosAgeMs: nosFresh ? wallTime - nosUpdatedAt.value : null,
+  })
   if (samples.length > 20000) samples.splice(0, 5000)
   sampleCount.value = samples.length
   if (s > session.topSpeed) session.topSpeed = s
@@ -308,6 +371,7 @@ function onSpeed(s: number) {
 }
 
 function onPower(w: number) {
+  powerUpdatedAt.value = Date.now()
   const now = performance.now()
   if (lastPowerAt && v.power !== null && w > -20000 && w < 20000) {
     session.energyWh += (v.power * (now - lastPowerAt)) / 3_600_000
@@ -468,17 +532,41 @@ onMounted(() => {
   draw()
 })
 
-async function readField(f: Field) {
-  if ((missing[f.key] ?? 0) >= 3) return
+// Speed is the link probe: if it stops answering the vehicle is off, out of range, or the link stalled,
+// so other registers failing at the same time must not be written off as unsupported.
+const linkStalled = ref(false)
+
+async function readField(f: Field, generation: number) {
+  if (f.key !== 'speed' && (missing[f.key] ?? 0) >= 3) return
   try {
     const bytes = await props.client.readRegisterSoft(f.board, f.reg, f.len)
-    if (!props.active) return
+    if (!props.active || !running.value || generation !== loopGeneration || !appActive.value || props.busy) return
     missing[f.key] = 0
+    if (f.key === 'speed' && linkStalled.value) {
+      linkStalled.value = false
+      for (const key of Object.keys(missing)) delete missing[key]
+      emit('log', '车辆恢复应答，继续实时读取', 'ok')
+    }
     apply(f.key, bytes)
   } catch (error) {
     const msg = (error as Error).message
+    if (generation !== loopGeneration || !running.value || !props.active) return
+    if (f.key === 'nos') {
+      nosUpdatedAt.value = 0
+      v.nosPercent = null
+      v.nosBoost = null
+      v.nosRaw = null
+    }
     if (msg.includes('尚未完成')) return
+    if (linkStalled.value) return
     missing[f.key] = (missing[f.key] ?? 0) + 1
+    if (f.key === 'speed') {
+      if (missing.speed >= 3) {
+        linkStalled.value = true
+        emit('log', '车辆暂时没有应答（可能熄火、走远或手机锁屏），每秒重试车速，恢复后自动继续', 'warn')
+      }
+      return
+    }
     if (missing[f.key] === 3)
       emit(
         'log',
@@ -491,8 +579,10 @@ async function readField(f: Field) {
 async function loop(generation: number) {
   const current = () => running.value && generation === loopGeneration
   const fast = FIELDS.filter((f) => f.fast)
-  const slow = FIELDS.filter((f) => !f.fast)
+  const medium = FIELDS.filter((f) => f.medium)
+  const slow = FIELDS.filter((f) => !f.fast && !f.medium)
   let i = 0
+  let cycle = 0
   while (current()) {
     if (!props.active) {
       stop()
@@ -502,13 +592,25 @@ async function loop(generation: number) {
       await sleep(200)
       continue
     }
+    if (linkStalled.value) {
+      inFlight = readField(fast.find((f) => f.key === 'speed')!, generation)
+      await inFlight
+      if (linkStalled.value) await sleep(1000)
+      continue
+    }
     for (const f of fast) {
       if (!current() || props.busy) break
-      inFlight = readField(f)
+      inFlight = readField(f, generation)
       await inFlight
     }
+    if (cycle++ % 2 === 0)
+      for (const f of medium) {
+        if (!current() || props.busy) break
+        inFlight = readField(f, generation)
+        await inFlight
+      }
     if (current() && !props.busy) {
-      inFlight = readField(slow[i++ % slow.length])
+      inFlight = readField(slow[i++ % slow.length], generation)
       await inFlight
     }
     await sleep(40)
@@ -518,17 +620,23 @@ async function loop(generation: number) {
 async function start() {
   if (running.value || !props.active || props.busy || !appActive.value) return
   running.value = true
+  telemetrySession.value++
+  nosUpdatedAt.value = 0
   const generation = ++loopGeneration
   await idle()
   if (!running.value || generation !== loopGeneration || !props.active) return
   for (const key of Object.keys(missing)) delete missing[key]
+  linkStalled.value = false
   lastPowerAt = 0
+  traction.reset()
   emit('log', '仪表开始实时读取（只读，不写车）', 'ok')
   void loop(generation)
 }
 
-function stop() {
+function stop(reason: RideEndReason = 'paused') {
   loopGeneration++
+  nosUpdatedAt.value = 0
+  void archive.finish(reason)
   if (!running.value) return
   running.value = false
   lastPowerAt = 0
@@ -537,13 +645,12 @@ function stop() {
 
 function demoSpeedAt(t: number) {
   const c = t % DEMO_CYCLE_S
-  const top = 58
-  if (c < 2) return 0
-  if (c < 12) return top * (1 - Math.exp(-(c - 2) / 2.6))
-  if (c < 24) return top - 3 + 4 * Math.sin((c - 12) * 0.9)
-  if (c < 30) return 55 - ((c - 24) / 6) * 33
-  if (c < 35) return 22 + 2 * Math.sin((c - 30) * 1.7)
-  if (c < 39) return 22 * (1 - (c - 35) / 4)
+  if (c < 1.3) return 0
+  if (c < 4.8) return 40 * (1 - ((4.8 - c) / 3.5) ** 1.8)
+  if (c < 6.9) return 40
+  if (c < 8.9) return 40 + 26 * (1 - ((8.9 - c) / 2) ** 1.7)
+  if (c < 10.3) return 66 - (c - 8.9) * 2
+  if (c < 14.1) return 63.2 * ((14.1 - c) / 3.8) ** 1.32
   return 0
 }
 
@@ -552,7 +659,7 @@ function demoTick() {
   const prev = demoSpeedAt(demoClock)
   demoClock += dt
   const target = demoSpeedAt(demoClock)
-  const s = Math.max(0, Math.round((target + (target > 1 ? (Math.random() - 0.5) * 0.8 : 0)) * 10) / 10)
+  const s = Math.max(0, Math.round((target + (target > 1 ? (Math.random() - 0.5) * 0.35 : 0)) * 10) / 10)
   const accelKmhPerS = (target - prev) / dt
   const power = Math.round(
     s > 0.5 || accelKmhPerS > 0
@@ -560,18 +667,18 @@ function demoTick() {
       : 0,
   )
   demoBattery = Math.max(5, demoBattery - Math.max(0, power) * dt * 0.00002)
-  v.gear = s > 35 ? '2' : demoClock % DEMO_CYCLE_S < 3 ? '3' : '2'
+  const phase = demoClock % DEMO_CYCLE_S
+  v.gear = phase < 2.8 || phase >= 12.8 ? '1' : phase >= 6.9 && phase < 11.2 ? '3' : '2'
   v.battery = Math.round(demoBattery)
   v.voltage = Math.round((40 + demoBattery * 0.12 - Math.max(0, power) * 0.0009) * 100) / 100
   v.range = Math.round(demoBattery * 6.5) / 10
   if (s > 0) demoRideSec += dt
   v.rideSec = Math.floor(demoRideSec)
-  v.odometer = (v.odometer ?? 1_200_000) + (s / 3.6) * dt
+  v.odometer = (v.odometer ?? 3_091_381) + (s / 3.6) * dt
   if (session.startOdo === null) session.startOdo = v.odometer
   v.tripMax = Math.max(v.tripMax ?? 0, s)
   const km = (v.odometer - session.startOdo) / 1000
   v.tripAvg = demoRideSec ? Math.round((km / (demoRideSec / 3600)) * 10) / 10 : 0
-  v.temp = 26
   v.frontBar = 2.4
   v.rearBar = 2.6
   v.frontC = 28
@@ -594,6 +701,8 @@ async function startDemo() {
   demoBattery = 86
   demoRideSec = 0
   demo.value = true
+  telemetrySession.value++
+  nosUpdatedAt.value = 0
   demoTick()
   demoTimer = setInterval(demoTick, DEMO_TICK_MS)
   emit('log', '演示模式已开启：显示的是模拟数据，不连车，不写入个人纪录', 'ok')
@@ -605,6 +714,8 @@ function stopDemo() {
   demoTimer = null
   demo.value = false
   speedUpdatedAt.value = 0
+  powerUpdatedAt.value = 0
+  nosUpdatedAt.value = 0
   for (const key of Object.keys(v) as (keyof typeof v)[]) v[key] = null
   resetSession()
   emit('log', '演示模式已关闭')
@@ -626,7 +737,8 @@ async function syncRideMode() {
   const shouldRun =
     props.rideMode && props.active && !props.busy && appActive.value
   if (!shouldRun) {
-    if (props.rideMode || !props.active) stop()
+    if (props.rideMode || !props.active)
+      stop(!appActive.value ? 'background' : !props.connection.connected ? 'disconnected' : 'paused')
     if (rideWakeLock) {
       const lease = rideWakeLock
       await lease.release().catch(() => {
@@ -712,6 +824,9 @@ function resetSession() {
   session.startOdo = v.odometer
   session.energyWh = 0
   lastPowerAt = 0
+  traction.reset()
+  lastSlip.value = null
+  slipCount.value = 0
   samples.length = 0
   sampleCount.value = 0
   draw()
@@ -725,15 +840,96 @@ function resetRecords() {
   saved.accelBest = {}
 }
 
+const scan = reactive({
+  board: 0x01 as number,
+  running: false,
+  progress: 0,
+  message: '',
+  a: null as RegisterSnapshot | null,
+  b: null as RegisterSnapshot | null,
+})
+const scanDiff = computed(() =>
+  scan.a && scan.b ? diffSnapshots(scan.a, scan.b) : [],
+)
+let scanAbort = false
+
+async function takeSnapshot(slot: 'a' | 'b') {
+  if (scan.running || props.busy || !props.active || demo.value) return
+  const resume = running.value
+  const board = scan.board
+  scan.running = true
+  scanAbort = false
+  scan.progress = 0
+  scan.message = ''
+  stop()
+  await idle()
+  const values: Record<number, string | null> = {}
+  let misses = 0
+  let answered = 0
+  try {
+    for (let reg = SCAN_FIRST; reg <= SCAN_LAST; reg++) {
+      if (scanAbort || !props.active || props.busy) {
+        scan.message = '快照已中止，没有保存'
+        return
+      }
+      try {
+        const bytes = await props.client.readRegisterSoft(board, reg, 2, SCAN_TIMEOUT_MS)
+        values[reg] = bytesHex(bytes)
+        answered++
+      } catch {
+        values[reg] = null
+        misses++
+      }
+      scan.progress = (reg - SCAN_FIRST + 1) / (SCAN_LAST - SCAN_FIRST + 1)
+      if (!answered && misses >= SCAN_GIVE_UP_AFTER) {
+        scan.message = `${hex(board)} 连续 ${misses} 个寄存器无应答，这块板可能不存在或不对外开放，已停止`
+        return
+      }
+    }
+    const other = slot === 'a' ? scan.b : scan.a
+    if (other && other.board !== board) {
+      if (slot === 'a') scan.b = null
+      else scan.a = null
+    }
+    scan[slot] = { label: `快照 ${slot.toUpperCase()}`, board, takenAt: Date.now(), values }
+    scan.message = `快照 ${slot.toUpperCase()} 完成：${answered} 个寄存器有应答`
+    emit('log', `寄存器快照 ${slot.toUpperCase()}（${hex(board)}）完成，${answered} 个有应答（只读）`, 'ok')
+  } finally {
+    scan.running = false
+    if (resume && props.active && !props.busy) void start()
+  }
+}
+
+async function exportSnapshots() {
+  if (!scan.a && !scan.b) return
+  try {
+    await exportTextFile(
+      `fz110-registers-${hex(scan.board)}-${new Date().toISOString().slice(0, 19).replace(/:/g, '')}.csv`,
+      snapshotCsv(scan.a, scan.b),
+      'text/csv;charset=utf-8',
+    )
+  } catch (error) {
+    emit('log', `寄存器快照导出失败：${(error as Error).message}`, 'error')
+  }
+}
+
 async function exportCsv() {
   if (!samples.length || exportingCsv.value || props.busy) return
   exportingCsv.value = true
   try {
     const t0 = samples[0].t
-    const rows = ['秒,车速km/h,功率W,电压V']
+    const rows = ['秒,时钟,车速km/h,功率W,电压V,0x5E原始字节,0x5E字节1(%),0x5E字节2(0=喷射中),0x5E数据年龄ms,疑似打滑']
+    const clock = (at: number) =>
+      new Date(at).toLocaleTimeString('zh-CN', { hour12: false }) +
+      '.' + String(at % 1000).padStart(3, '0')
     for (const p of samples)
       rows.push(
-        `${((p.t - t0) / 1000).toFixed(2)},${p.speed},${p.power ?? ''},${p.voltage ?? ''}`,
+        [
+          ((p.t - t0) / 1000).toFixed(2), clock(p.wall), p.speed,
+          p.power ?? '', p.voltage ?? '', p.nosRaw ?? '', p.nosPercent ?? '',
+          p.nosBoost === null ? '' : p.nosBoost ? 0 : 1, p.nosAgeMs ?? '',
+          p.slip ? (p.slip.powerCut ? '是·动力收回' : '是') : '',
+        ].join(','),
       )
     const filename = `fz110-ride-${new Date().toISOString().slice(0, 19).replace(/:/g, '')}.csv`
     await exportTextFile(
@@ -764,20 +960,23 @@ watch(
   (on) => {
     if (on) stopDemo()
     if (!on && !demo.value) {
-      stop()
+      stop(props.connection.connected ? 'paused' : 'disconnected')
       speedUpdatedAt.value = 0
+      powerUpdatedAt.value = 0
+      nosUpdatedAt.value = 0
       for (const key of Object.keys(v) as (keyof typeof v)[]) v[key] = null
     }
   },
 )
 const removeActivityListener = onAppActivityChange((active) => {
-  if (!active) stop()
+  if (!active) stop('background')
   if (props.rideMode) void syncRideMode()
 })
 onMounted(() => {
   if (new URLSearchParams(location.search).has('demo')) void startDemo()
 })
 onBeforeUnmount(() => {
+  void archive.finish('paused')
   if (demoTimer) clearInterval(demoTimer)
   removeActivityListener()
   running.value = false
@@ -791,8 +990,9 @@ onBeforeUnmount(() => {
 
 async function prepareNavigation() {
   rideWakeGeneration++
-  stop()
+  stop('navigation')
   await idle()
+  await archive.flush()
   const automatic = rideWakeLock
   const manual = wakeLock
   if (automatic && !automatic.released) await automatic.release()
@@ -819,6 +1019,12 @@ defineExpose({ idle, stop, prepareNavigation })
       :running="running || demo"
       :demo="demo"
       :updated-at="speedUpdatedAt"
+      :power-updated-at="powerUpdatedAt"
+      :nos-updated-at="nosUpdatedAt"
+      :slip-at="lastSlip?.at ?? 0"
+      :slip-cut="lastSlip?.powerCut ?? false"
+      :telemetry-session="telemetrySession"
+      :archive="archive"
       :awake="rideAwake || wakeOn"
       :trip-km="sessionKm"
       :top-speed="session.topSpeed"
@@ -855,7 +1061,7 @@ defineExpose({ idle, stop, prepareNavigation })
           <DashIcon name="sun" :size="16" /><span>{{
             wakeOn ? '屏幕常亮已开启' : '屏幕常亮'
           }}</span></button
-        ><button v-if="running" class="button small" @click="stop">
+        ><button v-if="running" class="button small" @click="stop()">
           <DashIcon name="pause" :size="15" />暂停读取</button
         ><button
           v-else
@@ -1035,13 +1241,11 @@ defineExpose({ idle, stop, prepareNavigation })
             >
           </div>
           <div>
-            <span
-              >仪表温度
-              <span
-                title="寄存器 0x23 的温度读数，具体传感器含义待确认"
-                class="temperature-info"
-                ><DashIcon name="info" :size="12" /></span></span
-            ><b>{{ fmt(v.temp, 0) }} <small>°C · 待确认</small></b>
+            <span title="字节1 为氮气余量，字节2 为 0 表示正在喷射（2026-12-11 实测）">原厂氮气 0x5E</span
+            ><b
+              >{{ nosUpdatedAt ? v.nosRaw ?? '—' : '—' }}
+              <small>{{ nosUpdatedAt ? `${v.nosPercent ?? '—'}% · ${v.nosBoost ? '喷射中' : '待命'} · ${new Date(nosUpdatedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : '无有效响应' }}</small></b
+            >
           </div>
           <div>
             <span>车辆记录极速</span
@@ -1138,6 +1342,60 @@ defineExpose({ idle, stop, prepareNavigation })
           ><strong>{{ fmt(whPerKm, 1) }}<small>Wh/km</small></strong>
         </div>
       </div>
+    </section>
+
+    <section class="panel scan-panel" aria-labelledby="scan-heading">
+      <div class="section-heading">
+        <h2 id="scan-heading">
+          <DashIcon name="tool" :size="18" />寄存器快照对比
+        </h2>
+        <span class="tag" :class="{ positive: !!scanDiff.length }">{{
+          scan.a && scan.b ? `${scanDiff.length} 处变化` : '只读'
+        }}</span>
+      </div>
+      <p class="section-description">
+        用来找 TCS 等未公开的状态位：停车时拍快照 A，在九号官方 App 里切换某个设置（比如关闭 TCS）后拍快照 B，变化的寄存器就是线索。只读取、不写车；拍快照时会暂停实时读取，约 10 秒到 1 分半。
+      </p>
+      <div class="scan-controls">
+        <div class="segmented" aria-label="选择要扫描的板">
+          <button
+            v-for="b in SCAN_BOARDS"
+            :key="b.id"
+            :class="{ active: scan.board === b.id }"
+            :aria-pressed="scan.board === b.id"
+            :disabled="scan.running"
+            @click="scan.board = b.id"
+          >
+            {{ b.name }}
+          </button>
+        </div>
+        <div class="button-row">
+          <button class="button small" :disabled="scan.running || busy || !active || demo" @click="takeSnapshot('a')">
+            拍快照 A
+          </button>
+          <button class="button small" :disabled="scan.running || busy || !active || demo" @click="takeSnapshot('b')">
+            拍快照 B
+          </button>
+          <button v-if="scan.running" class="button subtle small" @click="scanAbort = true">中止</button>
+          <button class="button subtle small" :disabled="scan.running || (!scan.a && !scan.b)" @click="exportSnapshots">
+            <DashIcon name="download" :size="15" />导出 CSV
+          </button>
+        </div>
+      </div>
+      <div v-if="scan.running" class="scan-progress" role="progressbar" :aria-valuenow="Math.round(scan.progress * 100)" aria-valuemin="0" aria-valuemax="100">
+        <i :style="{ width: `${scan.progress * 100}%` }" />
+      </div>
+      <p v-if="scan.message" class="footnote">{{ scan.message }}</p>
+      <p class="footnote">
+        A：{{ scan.a ? `${hex(scan.a.board)} · ${new Date(scan.a.takenAt).toLocaleTimeString('zh-CN', { hour12: false })}` : '未拍' }}
+        　B：{{ scan.b ? `${hex(scan.b.board)} · ${new Date(scan.b.takenAt).toLocaleTimeString('zh-CN', { hour12: false })}` : '未拍' }}
+      </p>
+      <div v-if="scanDiff.length" class="scan-diff">
+        <div v-for="d in scanDiff" :key="d.reg">
+          <b>{{ hex(d.reg) }}</b><span>{{ d.a ?? '无应答' }}</span><i>→</i><span>{{ d.b ?? '无应答' }}</span>
+        </div>
+      </div>
+      <p v-else-if="scan.a && scan.b" class="footnote">两次快照完全相同。车上 TCS 状态可能不在这块板，换一块板再试。</p>
     </section>
 
     <div class="details-grid">
